@@ -14342,7 +14342,11 @@ function colhDe(i,now){if(!ANI.length||(spriteMode==='hd'&&!FTS_ON))return null;
   return null}
 function colhPes(k,st){const key=k+'_'+st;let r=COLH_PES.get(key);if(r)return r;
   const d=FTS.pes(k,st);r={it:d.it,sp:d.sp.map(ftsPinta),chao:d.chao?ftsPinta(d.chao):null};
-  if(COLH_PES.size>=12)COLH_PES.delete(COLH_PES.keys().next().value);COLH_PES.set(key,r);return r}
+  if(COLH_PES.size>=48)COLH_PES.delete(COLH_PES.keys().next().value);COLH_PES.set(key,r);return r}
+/* adianta, com folga, as plantas soltas das lavouras quase prontas, para o toque em Colher não engasgar */
+setInterval(()=>{if(spriteMode!=='hd'||!FTS_ON||PRE.rec||document.hidden||!Array.isArray(T))return;
+  for(const t of T){if(!t||t.s!==2||t.dead||!(t.g>=.9))continue;for(const st of PER.includes(Number(t.k))?[5,2]:[5])if(!COLH_PES.has(t.k+'_'+st)){
+    const f=()=>{try{colhPes(Number(t.k),st)}catch(e){console.warn('colheita',e)}};window.requestIdleCallback?requestIdleCallback(f,{timeout:1500}):f();return}}},700);
 /* lista de plantas de uma fase: [u, v, desenha()], de trás para a frente */
 function colhPlantas(k,g,ve,i,cx,cy){
   if(spriteMode==='hd'){const r=colhPes(k,ve?ftsStagePer(g):ftsStage(g,g>=1)),sc=tw/FTS.FIELD_W;
@@ -14367,7 +14371,7 @@ function colhPinta(a,now){const i=a.i,t=T[i],c=a.cr,gx=i%N,gy=i/N|0,cx=Math.roun
     X.globalAlpha=1}
   /* quem fica atrás e quem fica na frente da máquina: plantas por cortar das próximas linhas (e as adiante, quando ela vem para cá) ficam na frente */
   const tras=[],frente=[];
-  for(const n of colhPlantas(c.k,1,c.ve,i,cx,cy)){const[u,v,f]=n;if(u===null){(colhLinha(v)<=Math.min(2,q.L)?tras:frente).push([v,f]);continue}
+  for(const n of colhPlantas(c.k,1,c.ve,i,cx,cy)){const[u,v,f]=n;if(u===null){(colhLinha(v)<=Math.min(2,q.L)?tras:frente).push([v-.27,f]);continue}
     if(colhFoi(q,u,v))continue;const l=colhLinha(v);(l>q.L||q.vira||q.s>0?frente:tras).push([u+v,f])}
   if(c.per)for(const[u,v,f]of colhPlantas(c.k,0,true,i,cx,cy)){if(u===null||!colhFoi(q,u,v))continue;tras.push([u+v,f])}
   tras.sort((m,n)=>m[0]-n[0]);for(const n of tras)n[1]();
