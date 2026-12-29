@@ -9722,7 +9722,7 @@ const CM=new Map(),cal=d=>{let c=CM.get(d);if(!c){const t=new Date(Date.UTC(2026
 // Capacidade em kg: 900 t base. O silo e o celeiro preexistentes fazem parte da base;
 // estruturas construídas pelo jogador acrescentam +480 t por silo e +180 t por celeiro.
 // Cooperativa nível 2+ acrescenta +300 t.
-const cap=()=>(15000+(cl()>=2?5000:0)+T.reduce((a,t)=>a+(t.s==3&&(t.builtByPlayer===1||(t.hs||[]).some(h=>/Silo construído/i.test(h.t||'')))?8000:t.s==4&&(t.builtByPlayer===1||(t.hs||[]).some(h=>/Celeiro construído/i.test(h.t||'')))?3000:0),0))*60+camaraGeralKg(),tot=()=>stockKg(),bo=k=>DM.slice(0,S.tl+1).flat().includes(k),pr=k=>marketChannelPrice(k,'regional');
+const capSeco=()=>(15000+(cl()>=2?5000:0)+T.reduce((a,t)=>a+(t.s==3&&(t.builtByPlayer===1||(t.hs||[]).some(h=>/Silo construído/i.test(h.t||'')))?8000:t.s==4&&(t.builtByPlayer===1||(t.hs||[]).some(h=>/Celeiro construído/i.test(h.t||'')))?3000:0),0))*60,cap=()=>capSeco()+camaraCapKg(),tot=()=>stockKg(),bo=k=>DM.slice(0,S.tl+1).flat().includes(k),pr=k=>marketChannelPrice(k,'regional');
 const PATH=[[10,16],[11,16],[11,8],[16,8]],RD=new Map(),LK=[[16,18,2.4],[3,8,2],[9,4,1.7],[21,14,2.2],[14,11,1.5],[5,22,1.6]];
 for(let q=1;q<PATH.length;q++){const[a,b]=PATH[q-1],[c,d]=PATH[q],h=b==d;for(let x=Math.min(a,c);x<=Math.max(a,c);x++)for(let y=Math.min(b,d);y<=Math.max(b,d);y++)RD.set(x+','+y,h?'h':'v')}
 // Geração procedural com cenário-base paranaense. A seed fica gravada no save;
@@ -10266,7 +10266,7 @@ function hud(){const el=$('st');if(!el)return;{const tt=$('wt-tx'),nome=(S.fname
  let h=chip(cel&&Math.abs(S.m)>=1e6?'R$ '+curto(S.m):fmt(S.m),faz+' · toque para o painel da fazenda','din','fz()')
  +chip(cel?['🌸','☀️','🍂','❄️'][sea()]+fdate(S.d).slice(0,5):'📅 '+fdate(S.d)+' · '+EST[sea()],fdate(S.d)+' · '+EST[sea()]+' · '+faz)
  +chip((cel?agora.replace(' ','').replace('moderada','mod.').replace('tempestade','temp.'):agora)+(S.fc?(cel?'→':' → ')+(cel&&chuva&&S.fc.t=='r'?'':(S.fc.t=='r'?'🌧️':'☀️'))+S.fc.n+'d':'')+(risco?(cel?risco:' ⚠️'+risco):''),'Tempo: '+agora+(prev?' · previsão'+prev:'')+' · clima '+EN[S.en]+(risco?' · risco de '+(risco==='🍄'?'doenças':'pragas'):''))
- +chip(cel?'📦'+fmtIntBR(tot()/1000)+'t':'📦 '+fmtIntBR(tot()/1000)+'/'+fmtIntBR(cap()/1000)+' t','Estoque: '+fmtIntBR(tot()/1000)+' de '+fmtIntBR(cap()/1000)+' toneladas')
+ +chip(cel?'📦'+fmtIntBR(tot()/1000)+'t':'📦 '+fmtIntBR(tot()/1000)+'/'+fmtIntBR(cap()/1000)+' t','Estoque: '+fmtIntBR(tot()/1000)+' de '+fmtIntBR(cap()/1000)+' toneladas'+(camaraCapKg()?' (silo, celeiro e armazém: '+fmtIntBR(secoUsedKg()/1000)+' de '+fmtIntBR(capSeco()/1000)+'; câmara fria: '+fmtIntBR(camaraUsedKg()/1000)+' de '+fmtIntBR(camaraCapKg()/1000)+')':''))
  +chip('💧'+(crit?'crítico':Math.round(S.aq*100)+'%')+(rio&&!cel?' · '+Math.round(sw*100)+'%':''),'Lençol freático '+Math.round(S.aq*100)+'%'+(rio?' · rio/lago '+Math.round(sw*100)+'%':''),crit?'alerta':'')
  +(rio&&sw<.45?chip('⏸️ captação suspensa','Captação no rio/lago suspensa pela outorga: nível abaixo de 45%','alerta'):'')
  +(S.loan?chip(cel?'🏦−'+curto(S.loan).replace(' mil','k').replace(' mi','M'):'🏦 −'+fmt(S.loan),'Dívida no banco: '+fmt(S.loan),'alerta','bk()'):'');
@@ -10771,10 +10771,10 @@ const SHELF_DAYS={6:150,11:7,12:20,14:30,15:15,19:7,20:45,21:150,22:30,23:20,24:
 function stockShelfDays(k){return SHELF_DAYS[Number(k)]||0}
 const CAMARA_KG=2500000; // 2.500 t por câmara (era 500 t; ×5 a pedido em 27/12/2026)
 function camaraCapKg(){return Array.isArray(T)?T.filter(t=>t&&Number(t.s)===13).length*CAMARA_KG:0}
-// Quanto a câmara soma ao limite geral: 200 t como sempre ou o que ela já guarda, se for mais.
-// Assim o espaço extra é só de hortaliças e frutas e não substitui o silo.
-function camaraGeralKg(){const c=camaraCapKg();return c?Math.max(c/CAMARA_KG*200040,Math.min(c,camaraUsedKg())):0}
-function capCultura(k){return cap()+(STOCK_PERISHABLE_CROPS.has(Number(k))?Math.max(0,camaraCapKg()-camaraGeralKg()):0)}
+// A câmara é um espaço à parte, somado ao de silo, celeiro e armazém (capSeco). Grão não entra nela,
+// e o que está nela não ocupa o lugar do grão. livreCultura(k) = quantos kg da cultura k ainda cabem.
+function secoUsedKg(){return Math.max(0,stockKg()-Math.min(camaraCapKg(),camaraUsedKg()))}
+function livreCultura(k){return Math.max(0,capSeco()-secoUsedKg())+(STOCK_PERISHABLE_CROPS.has(Number(k))?Math.max(0,camaraCapKg()-camaraUsedKg()):0)}
 function camaraUsedKg(){return (S&&S.stockLots||[]).reduce((a,l)=>a+(l.storage==='camara'?qtyKg(Number(l.crop),Number(l.qty)||0):0),0)}
 function stockLotLife(l){const sh=stockShelfDays(l&&l.crop);if(!sh)return 0;return sh*(l.storage==='camara'?3:l.storage==='celeiro'?1.5:l.storage==='silo'?1.25:1)}
 function stockAgeOneDay(){
@@ -10807,7 +10807,7 @@ function harvestSpotSale(k,units,i,total){
  const share=units/Math.max(1,Number(total)||units),disc=share<.25?.05:share<.60?.10:.15;
  const unit=Math.max(.01,(Number(pr(k))||0)*(1-disc)),val=creditRound(units*unit*marketSellImpact(k,0,units));
  receive(val,{cat:'venda',desc:'Venda spot (armazém cheio) — '+CR[k][1]+' (−'+Math.round(disc*100)+'%)',crop:k,quantity:units});
- note('📦 Armazém cheio: '+Math.round(units)+' '+unitName(k)+' de '+CR[k][1]+' vendidos no spot com desconto de '+Math.round(disc*100)+'% ('+fmt(val)+'). Construa silo ou celeiro para guardar.');
+ note('📦 Armazém cheio: '+Math.round(units)+' '+unitName(k)+' de '+CR[k][1]+' vendidos no spot com desconto de '+Math.round(disc*100)+'% ('+fmt(val)+'). Construa silo'+(STOCK_PERISHABLE_CROPS.has(Number(k))?', celeiro ou câmara fria':' ou celeiro')+' para guardar.');
 }
 /* ===== ETAPA 8 — ARREDONDAMENTO E FORMATO DO ESTOQUE ===== */
 function fmtIntBR(n){return Math.round(Number(n)||0).toLocaleString('pt-BR')}
@@ -12635,9 +12635,10 @@ function agroInfoHTML(i){
 
 function structureName(s){return ({3:'Silo',4:'Celeiro',5:'Casa-sede',6:'Catavento',10:'Poço',11:'Biofábrica',13:'Câmara fria',14:'Packing house',15:'Torrefação',16:'Despolpadora',17:'Cantina'})[Number(s)]||'Construção'}
 function plotLabel(i){return `${(i%N)+1}·${((i/N)|0)+1}`}
+const MOVE_B=[3,4,5,6,8,10,11,13,14,15,16,17];
 function canMoveBuilding(from,to){
   const src=T&&T[Number(from)];
-  if(!src||![3,4,5,6,10,11,13,14,15,16,17].includes(Number(src.s)))return {ok:false,reason:'⛔ A gleba de origem não possui uma construção que possa ser movida.'};
+  if(!src||!MOVE_B.includes(Number(src.s)))return {ok:false,reason:'⛔ A gleba de origem não possui uma construção que possa ser movida.'};
   if(to!==undefined&&to!==null&&Number(from)===Number(to))return {ok:false,reason:'🔄 Origem e destino iguais. Operação cancelada.'};
   if((S.insurances||[]).some(p=>Number(p.plotIndex)===Number(from)&&insurancePolicyIsActiveOrGrace(p)))return {ok:false,reason:'🛡️ A construção não pode ser movida enquanto a gleba de origem estiver segurada.'};
   if((S.loans||[]).some(l=>l&&Number(l.custeioPlotIndex)===Number(from)&&l.harvestLinked&&l.harvestDate==null&&['active','grace'].includes(l.status)))return {ok:false,reason:'🏦 Não é possível mover: há custeio ativo vinculado à colheita desta gleba.'};
@@ -12650,46 +12651,50 @@ function canMoveBuilding(from,to){
   if((S.insurances||[]).some(p=>Number(p.plotIndex)===Number(to)&&insurancePolicyIsActiveOrGrace(p)))return {ok:false,reason:'🛡️ A gleba de destino está segurada e não pode receber a construção.'};
   return {ok:true,reason:''};
 }
+/* Mover construção (2026-12-29): vale para todas; na pecuária vão junto os animais, a conta de custos do lote e os combinados do agrônomo. */
+function moveCost(s){s=Number(s);return s===11?50000:s===3||s===4||s===5||s===8?30000:s===6?15000:25000}
+function moveName(t){const L=Number(t.s)===8&&window.livApi&&livApi.LIV[t.sp];return L?L.b:structureName(t.s)}
+function moveHerd(t){const L=Number(t.s)===8&&t.lv&&window.livApi&&livApi.LIV[t.sp],n=L?livApi.heads(livApi.ens(t)):0;return n>0?fmtIntBR(n)+' '+L.un:''}
 function startMoveBuilding(i){
   const check=canMoveBuilding(i,null);
   if(!check.ok)return toast(check.reason);
-  moveFrom=Number(i);
-  moveValidTargets=[];
-  for(let mi=0;mi<T.length;mi++){
-    if(mi!==moveFrom&&canMoveBuilding(moveFrom,mi).ok)moveValidTargets.push(mi);
-  }
-  cw();
-  toast('🔄 Clique em uma gleba sua vazia para mover. Toque em outra ferramenta para cancelar.');
+  const from=Number(i),targets=[];
+  for(let mi=0;mi<T.length;mi++)if(mi!==from&&canMoveBuilding(from,mi).ok)targets.push(mi);
+  if(!targets.length)return toast('⛔ Você não tem nenhuma gleba vazia ou arada para receber a construção.');
+  moveFrom=from;moveValidTargets=targets;
+  const herd=moveHerd(T[from]);
+  cw();ui();
+  toast('🔄 '+moveName(T[from])+(herd?' com '+herd:'')+': toque numa gleba sua vazia. A mudança custa '+fmt(moveCost(T[from].s))+'.');
 }
 function executeMoveBuilding(from,to){
-  if(Number(from)===Number(to)){
+  from=Number(from);to=Number(to);
+  if(from===to){
     moveFrom=null;
     moveValidTargets=null;
+    ui();
     return toast('🔄 Origem e destino iguais. Operação cancelada.');
   }
   const check=canMoveBuilding(from,to);
   if(!check.ok)return toast(check.reason);
-  const src=T[Number(from)],dst=T[Number(to)],st=Number(src.s),name=structureName(st),cost=st===3||st===4||st===5?30000:st===6?15000:st===11?50000:25000;
-  const desc='Mover '+name+' de '+plotLabel(from)+' para '+plotLabel(to);
-  if(!pay(cost,{cat:'mudança',desc}))return;
-  const fields=['s','ir','pumpOn','dry','builtByPlayer','sp','cy','sk','lf','assetCost','assetDay','irrigationInvested'];
-  const moved={};fields.forEach(k=>{moved[k]=src[k]});
-  fields.forEach(k=>{dst[k]=moved[k]});
-  src.s=0;src.ir=0;src.pumpOn=true;src.dry=0;src.builtByPlayer=0;src.sp=0;src.cy=0;src.sk=0;src.lf=0;src.assetCost=0;src.assetDay=0;src.irrigationInvested=0;
-  gh(src,'🔄 '+name+' movido para gleba '+plotLabel(to));
-  gh(dst,'🔄 '+name+' movido de gleba '+plotLabel(from));
-  if(st===11&&!T.some(u=>u.s===11)){
-    moveFrom=null;
-    moveValidTargets=null;
-    save();
-    ui();
-    return toast('⛔ Erro ao mover a Biofábrica: instalação não encontrada após a mudança.');
+  const src=T[from],dst=T[to],st=Number(src.s),name=moveName(src),herd=moveHerd(src),cost=moveCost(st);
+  if(!pay(cost,{cat:'mudança',desc:'Mover '+name+' de '+plotLabel(from)+' para '+plotLabel(to)}))return;
+  /* silo e celeiro: a marca de "construído pelo jogador" decide a capacidade; nos saves antigos ela só estava no histórico da gleba */
+  const built=Number(src.builtByPlayer)===1||(st===3&&(src.hs||[]).some(e=>/Silo construído/i.test(e.t||'')))||(st===4&&(src.hs||[]).some(e=>/Celeiro construído/i.test(e.t||'')))?1:0;
+  /* lv = animais, cu = conta de custos, initialBuilding = instalação da fazenda inicial (não conta como gleba de cultivo) */
+  for(const k of ['s','ir','pumpOn','dry','sp','cy','sk','lf','assetCost','assetDay','irrigationInvested','lv','cu','initialBuilding']){
+    if(src[k]===undefined)delete dst[k];else dst[k]=src[k];
   }
+  dst.builtByPlayer=built;
+  src.s=0;src.ir=0;src.pumpOn=true;src.dry=0;src.builtByPlayer=0;src.sp=0;src.cy=0;src.sk=0;src.lf=0;src.assetCost=0;src.assetDay=0;src.irrigationInvested=0;
+  delete src.lv;delete src.cu;delete src.initialBuilding;
+  if(st===8&&S.at&&Array.isArray(S.at.pl))for(const c of S.at.pl)if(c&&c.i!=null&&Number(c.i)===from)c.i=to;
+  gh(src,'🔄 '+name+' mudou para a gleba '+plotLabel(to));
+  gh(dst,'🔄 '+name+(herd?' com '+herd:'')+' veio da gleba '+plotLabel(from));
   moveFrom=null;
   moveValidTargets=null;
-  fx(Number(to),'build');
+  fx(to,'build');
   save();ui();goals();
-  toast('🔄 '+name+' movido para gleba '+plotLabel(to)+' por '+fmt(cost)+'.');
+  toast('🔄 '+name+(herd?' com '+herd:'')+' mudou para a gleba '+plotLabel(to)+' por '+fmt(cost)+'.');
 }
 
 function kill(t,i,cause,q){if(t&&Number(t.s)===2&&Number(t.k)<NC)creditLogLoss(i,Number(t.k),CR[Number(t.k)][4]*10,0,String(cause||'perda'));if(t&&Number(t.s)===2)closeHarvestLinkedCusteio(i,Number(S&&S.d)||0,'a perda da lavoura: '+String(cause||'causa não especificada'));t.dead=1;t.dc=cause;t.dd=S.d;gh(t,'💀 '+cause);if(!q)note('💀 Lavoura perdida na gleba '+(i%N+1)+'·'+((i/N|0)+1)+': '+cause,i)}
@@ -12745,7 +12750,7 @@ if(t.o&&t.z==0&&t.s<3){h+=`<p>🧪 Fertilidade ${Math.round(t.n*100)}%</p>`;if(t
 if(t.z<2&&t.s!=10)h+=`<p>🕳️ Potencial de água subterrânea ${Math.round(t.gw*100)}%</p>`;
 if(t.e==2)tp.push('⛰️ Encosta: seca mais rápido');if(t.z==1)tp.push('🌳 Mata: abriga fauna e reduz pragas (limpar '+fmt(25000)+')');if(t.z==2)tp.push('💧 Lago: mantém umidade nos vizinhos');
 h+=tp.map(a=>`<p>${a}</p>`).join('');
-if([3,4,5,6,10,11].includes(Number(t.s)))h+=`<p><button onclick="startMoveBuilding(${i})">🔄 Mover construção</button></p>`;
+if(t.o&&MOVE_B.includes(Number(t.s)))h+=`<p><button onclick="startMoveBuilding(${i})">🔄 Mover construção (${fmt(moveCost(t.s))})</button></p>`;
 if((t.hs||[]).length)h+='<p><b>📜 Histórico da gleba</b></p><p>'+t.hs.slice(-10).reverse().map(e=>`<small>${fdate(e.d)} — ${e.t}</small>`).join('<br>')+'</p>';
 win('🔍 Detalhes da gleba',h)}
 function bioMenu(i){const t=T[i],bp=bioProt(t),cls=b=>b[2]==1?(b[5]?'Inimigo natural':'Bioinseticida'):'Biofungicida',
@@ -12870,7 +12875,7 @@ else if(tool=='harv'){if(t.s!=2)return;if(t.dead){
  t.s=1;t.dead=0;t.dc='';t.pe=0;t.pl=0;t.g=0;
  return toast('🥀 Restos removidos');
 } const cropGrowth=Number(t.g),cropKey=Number(t.k);if(!Number.isFinite(cropGrowth)||cropGrowth<1-1e-7)return toast('⏳ A cultura ainda não está pronta para colher.');t.g=1;if(!Number.isInteger(cropKey)||cropKey<0||cropKey>=NC)return toast('⚠️ Cultura inválida no save.');const y=Math.round(colheitaPrev(t,cropKey));
-let yStore=y,ySpot=0;if(stockKg()+qtyKg(t.k,y)>capCultura(t.k)){const per=Math.max(1e-9,qtyKg(t.k,1));yStore=Math.max(0,Math.min(y,Math.floor(Math.max(0,capCultura(t.k)-stockKg())/per)));ySpot=y-yStore;}
+let yStore=y,ySpot=0;if(qtyKg(t.k,y)>livreCultura(t.k)){const per=Math.max(1e-9,qtyKg(t.k,1));yStore=Math.max(0,Math.min(y,Math.floor(livreCultura(t.k)/per)));ySpot=y-yStore;}
 const harvestPaid=go(0,'harv',{cat:'serviço',desc:'Colheita de '+CR[t.k][1],plot:i,crop:t.k});if(!harvestPaid)return;t.invest=(Number(t.invest)||0)+harvestPaid;{const hb=Number.isFinite(Number(t.harvCost))?Number(t.harvCost):(PER.includes(cropKey)?CR[cropKey][2]*(HS[cropKey]||0):0),ratio=Math.min(1.2,y/Math.max(1,CR[cropKey][4]*10)),hc=Math.round(hb*(.4+.6*ratio)*DF().c);if(hc>0){const hp=pay(hc,{cat:'serviço',desc:'Mão de obra e operações de colheita de '+CR[cropKey][1],plot:i,crop:cropKey});if(hp)t.invest=(Number(t.invest)||0)+hc;}}custoFecha(i);closeHarvestLinkedCusteio(i,Number(S.d),'a colheita efetiva em '+insurancePlotLabel(i));creditLogHarvestLoss(i,cropKey,y,t);// Liquidação acumulada no momento da colheita
 const harvestPolicy=(S.insurances||[]).find(p=>Number(p.plotIndex)===i&&Number(p.cropType)===Number(t.k)&&p.status==='active');
 if(harvestPolicy){const eventClaim=getInsuranceClaimAccumulated(harvestPolicy);const lowClaim=insuranceLowYieldCandidate(harvestPolicy,y);const claim=eventClaim||lowClaim;if(claim){claim.reason=claim.reason||'Produtividade abaixo da garantia';settleInsuranceClaim(harvestPolicy,claim,true,y);}}if(t.invest>0){S.kInvCost[t.k]=(Number(S.kInvCost[t.k])||0)+t.invest;S.kInvQty[t.k]=(Number(S.kInvQty[t.k])||0)+Math.max(0,y);t.invest=0;}if(yStore>0)stockAdd(Number(t.k),yStore,t.og==2,i);if(ySpot>0)harvestSpotSale(Number(t.k),ySpot,i,y);S.totalHarvested=(Number(S.totalHarvested)||0)+qtyKg(t.k,y);(S.hc=S.hc||{})[t.k]=1;fx(i,[7,12,14,15,19,20,21,22,23,24,26,27,28].includes(t.k)?'pick':'harv');gh(t,'🧺 Colheita: '+y+' '+unitName(t.k)+' ('+Math.round(y/10)+' '+unitName(t.k)+'/ha)');t.n=Math.max(.05,Math.min(1,t.n+CR[t.k][6]));if(PER.includes(cropKey)){const firstPerennialHarvest=(t.cyc||0)===0,previousCycleStart=Number(t.cycleStartDate??t.pd??S.d);expirePlotInsurance(i,'Ciclo perene concluído na colheita',previousCycleStart);t.g=0;t.st=0;t.fr=0;t.cycleStartDate=S.d;t.cropStartDate=Number(S.d);t.fertilized=0;t.fertilizedCropStartDate=null;t.perennialInsuranceWindow=1;t.insuranceDryDays=0;t.ve=1;t.cyc=(t.cyc||0)+1;if(t.cyc>=3){t.n=Math.max(.05,t.n-.08*Math.min(5,t.cyc-2));if(t.cyc==3)toast('🧪 3 ciclos seguidos: o solo está se esgotando, faça adubação pesada')}if(!firstPerennialHarvest){const upkeep=CR[t.k][2]*Math.max(.05,(PM[t.k]||.4)-(HS[t.k]||0));pay(upkeep,{cat:'manutencao',desc:'Manutenção de '+CR[t.k][1]+' (perene)',plot:i,crop:t.k});gh(t,'🧾 Manutenção da cultura perene: '+fmt(upkeep))}}else{expirePlotInsurance(i,'Colheita concluída');t.s=1;}toast(`+${y} ${unitName(t.k)} de ${CR[t.k][1]}`+(t.st>5?' (perda por seca)':''))}
@@ -14282,7 +14287,7 @@ function pplRetro(x,y,k,now,kind){
 }
 
 function serp(p){let s=p*3.08;const ln=[-.28,0,.28];for(let q=0;q<3;q++){if(s<=.84){const u=q%2?.42-s:-.42+s;return{u,v:ln[q],ax:'x',sg:q%2?-1:1}}s-=.84;if(q<2){if(s<=.28)return{u:q%2?-.42:.42,v:ln[q]+s,ax:'y',sg:1};s-=.28}}return{u:.42,v:.28,ax:'x',sg:1}}
-const ANI=[];const ANIM_DUR={plow:6000,plant:6000,harv:6500,pick:7500};function animDur(kind){const base=ANIM_DUR[kind]||5000,dia=(typeof DAY_SECS!=='undefined'&&DAY_SECS[spd]||8.57)*1000*(ANIM_SCALE[spd]||1);return Math.round(Math.min(base,dia*.95))}function fx(i,kind,v){sfx({pick:'harv',weed:'plow',bull:'build'}[kind]||kind);const k2={plow:'plow',plant:'plant',fert:'fert',spray:'spray',harv:'harv'}[kind],own=k2&&[...SV[k2][1]].every(x=>S.o[x]);ANI.push({i,kind,v:v||0,t0:currentAnimTime(),dur:animDur(kind),co:own?0:cl()?1:2,cr:(kind==='harv'||kind==='pick')&&T[i].s===2?{k:Number(T[i].k),ve:!!T[i].ve&&TREEK.includes(Number(T[i].k)),per:PER.includes(Number(T[i].k))}:null})}
+const ANI=[];const ANIM_DUR={plow:6000,plant:6000,harv:6500,pick:7500};function animDur(kind){const base=ANIM_DUR[kind]||5000,dia=(typeof DAY_SECS!=='undefined'&&DAY_SECS[spd]||8.57)*1000*(ANIM_SCALE[spd]||1);return Math.round(Math.min(base,dia*.95))}function fx(i,kind,v){sfx({pick:'harv',weed:'plow',bull:'build'}[kind]||kind);const k2={plow:'plow',plant:'plant',fert:'fert',spray:'spray',harv:'harv'}[kind],own=k2&&[...SV[k2][1]].every(x=>S.o[x]);ANI.push({i,kind,v:v||0,t0:currentAnimTime(),dur:animDur(kind),co:own?0:cl()?1:2,cr:kind==='plant'&&T[i].s===2?{k:Number(T[i].k),ve:false,per:true,pl:true}:(kind==='harv'||kind==='pick')&&T[i].s===2?{k:Number(T[i].k),ve:!!T[i].ve&&TREEK.includes(Number(T[i].k)),per:PER.includes(Number(T[i].k))}:null})}
 function anim(a,now){const t=T[a.i],x0=a.i%N,y0=a.i/N|0,e=t.e,p=Math.min(1,(now-a.t0)/a.dur),z=tw/50,sc=(u,v)=>[ox+(x0+u-y0-v)*tw/2,oy+(x0+u+y0+v)*th/2-e*es];
 if(a.kind==='tornado'){
  const total=a.affected.length,upto=Math.min(total,Math.floor(p*total));
@@ -14326,7 +14331,7 @@ if(a.kind=='pick'){const[bx,by]=sc(.4,.38);rb(bx,by,-2*z,2*z,-2*z,2*z,0,2.2*z,'#
 /* ---------- COLHEITA LINHA A LINHA ----------
    No clique a gleba já muda de estado; aqui a lavoura antiga continua na tela e cada planta some quando a plataforma de corte
    chega nela. São 3 passadas (vai, volta, vai). Na colheita manual, quem abre a frente são os trabalhadores. */
-const COLH_LN=[-.28,0,.28],COLH_ESC=.8,COLH_R=.22,COLH_F=.30,COLH_PES=new Map();
+const COLH_LN=[-.28,0,.28],COLH_ESC=.84,COLH_R=.21,COLH_F=.315,COLH_PES=new Map();
 const colhLinha=v=>v<-1/6?0:v<1/6?1:2;
 /* p 0..1 -> máquina {u,v,ax,sg,al}, linha da vez L, sentido s e quanto dela já foi colhido: frente f (-0,5..0,5 no sentido da passada) */
 function colhPasso(p){const E=.2,R=COLH_R*2,D=.28,ini=COLH_F-COLH_R;let d=Math.max(0,Math.min(1,p))*(2*E+3*R+2*D);
@@ -14345,6 +14350,7 @@ function colhPes(k,st){const key=k+'_'+st;let r=COLH_PES.get(key);if(r)return r;
   if(COLH_PES.size>=48)COLH_PES.delete(COLH_PES.keys().next().value);COLH_PES.set(key,r);return r}
 /* adianta, com folga, as plantas soltas das lavouras quase prontas, para o toque em Colher não engasgar */
 setInterval(()=>{if(spriteMode!=='hd'||!FTS_ON||PRE.rec||document.hidden||!Array.isArray(T))return;
+  if(tool==='plant'&&CR[cr]&&!COLH_PES.has(cr+'_0')){try{colhPes(Number(cr),0)}catch(e){console.warn('plantio',e)}return}
   for(const t of T){if(!t||t.s!==2||t.dead||!(t.g>=.9))continue;for(const st of PER.includes(Number(t.k))?[5,2]:[5])if(!COLH_PES.has(t.k+'_'+st)){
     const f=()=>{try{colhPes(Number(t.k),st)}catch(e){console.warn('colheita',e)}};window.requestIdleCallback?requestIdleCallback(f,{timeout:1500}):f();return}}},700);
 /* lista de plantas de uma fase: [u, v, desenha()], de trás para a frente */
@@ -14383,9 +14389,45 @@ function colhPinta(a,now){const i=a.i,t=T[i],c=a.cr,gx=i%N,gy=i/N|0,cx=Math.roun
   for(const n of frente)n[1]();
   if(!maq){const[bx,by]=P(cx,cy,.4,.38);for(const[x,y]of[[bx,by],[bx+4*z,by-z]])rb(x,y,-2*z,2*z,-2*z,2*z,0,2.2*z,'#c08a3a','#85591f','#d9a050')}
   X.restore()}
+/* ---------- PLANTIO LINHA A LINHA ---------- o inverso da colheita: a gleba fica nua e cada planta nasce atrás da plantadeira */
+const PLANT_R=.28,PLANT_F=.2,PLANT_ESC=.84;
+const plantioEm=(i,now)=>{const a=colhDe(i,now);return!!a&&!!a.cr.pl};
+/* como colhPasso, mas a frente f vem atrás do trator; a ponta que falta da linha se completa na manobra */
+function plantPasso(p){const E=.2,R=PLANT_R*2,D=.28;let d=Math.max(0,Math.min(1,p))*(2*E+3*R+2*D);
+  if(d<E)return{u:-PLANT_R,v:COLH_LN[0],ax:'x',sg:1,al:Math.min(1,d/E*1.6),L:0,s:1,f:-.5+(.5-PLANT_R-PLANT_F)*d/E,vira:false};d-=E;
+  for(let L=0;L<3;L++){const s=L%2?-1:1;if(d<=R)return{u:s*(d-PLANT_R),v:COLH_LN[L],ax:'x',sg:s,al:1,L,s,f:d-PLANT_R-PLANT_F,vira:false};d-=R;
+    const fim=PLANT_R-PLANT_F;
+    if(L<2){if(d<=D){const k=d/D,v=COLH_LN[L]+d;return k<.65?{u:s*PLANT_R,v,ax:'y',sg:1,al:1,L,s,f:fim+(.5-fim)*k/.65,vira:true}:{u:s*PLANT_R,v,ax:'y',sg:1,al:1,L:L+1,s:-s,f:-.5+(.5-PLANT_R-PLANT_F)*(k-.65)/.35,vira:true}}d-=D}
+    else{const k=Math.min(1,d/E);return{u:PLANT_R,v:COLH_LN[2],ax:'x',sg:1,al:1-k,L:2,s:1,f:k>=1?.51:fim+(.5-fim)*k,vira:false}}}}
+function plantPinta(a,now){const i=a.i,t=T[i],k=a.cr.k,gx=i%N,gy=i/N|0,cx=Math.round(ox+(gx-gy)*tw/2),cy=Math.round(oy+(gx+gy)*th/2-t.e*es),z=tw/50;
+  if(cx<-tw||cx>W+tw||cy<-tw*1.5||cy>H+tw)return;
+  const p=Math.min(1,(now-a.t0)/a.dur),q=plantPasso(p),hd=spriteMode==='hd',g=Math.min(Number(t.g)||0,1);
+  const feito=()=>{X.beginPath();for(let L=0;L<=q.L;L++){const v0=L/3-.5,v1=v0+1/3;let u0=-.5,u1=.5;if(L===q.L){const f=Math.max(-.5,Math.min(.5,q.f));u0=q.s>0?-.5:-f;u1=q.s>0?f:.5}
+    [[u0,v0],[u1,v0],[u1,v1],[u0,v1]].forEach(([u,v],n)=>{const[x,y]=P(cx,cy,u,v);n?X.lineTo(x,y):X.moveTo(x,y)});X.closePath()}};
+  X.save();
+  const cor=k===8?'rgba(60,140,200,.6)':[7,14,15].includes(k)?'rgba(90,175,60,.55)':null;
+  if(cor){feito();X.fillStyle=cor;X.fill()}
+  feito();X.fillStyle='rgba(60,34,14,'+.22*Math.min(1,(1-p)*8)+')';X.fill();
+  if(hd&&!ov){const ch=colhPes(k,ftsStage(g,g>=1)).chao;if(ch){X.save();feito();X.clip();ftsCrop(ch,cx,cy);X.restore()}}
+  const tras=[],frente=[];
+  for(const[u,v,f]of colhPlantas(k,g,false,i,cx,cy)){const l=colhLinha(v),naFrente=l===q.L&&!q.vira&&q.s<0;
+    if(u===null){ /* mourões e arames: aparecem até onde o trator chegou */
+      if(l>q.L)continue;let d=f;
+      if(l===q.L){const lx=P(cx,cy,-.53*q.s,v)[0],fx2=P(cx,cy,Math.min(.53,q.f)*q.s,v)[0];d=()=>{X.save();X.beginPath();X.rect(Math.min(lx,fx2),cy-tw*2,Math.abs(fx2-lx),tw*4);X.clip();f();X.restore()}}
+      (naFrente?frente:tras).push([v-.27,d]);continue}
+    if(!colhFoi(q,u,v))continue;
+    const al=hd&&l===q.L?Math.min(1,(q.f-q.s*u)/.09):1;
+    (naFrente?frente:tras).push([u+v,al<1?()=>{X.globalAlpha=al;f();X.globalAlpha=1}:f])}
+  tras.sort((m,n)=>m[0]-n[0]);frente.sort((m,n)=>m[0]-n[0]);
+  for(const n of tras)n[1]();
+  const V={ax:q.ax,sg:q.sg},[mx,my]=P(cx,cy,q.u,q.v);
+  for(let j=0;j<4;j++){const r=.12+.04*j,[dx,dy]=P(cx,cy,q.u-(V.ax==='x'?V.sg*r:0),q.v-(V.ax==='y'?V.sg*r:0));X.fillStyle='rgba(150,115,75,'+(.4-.08*j)*q.al+')';X.beginPath();X.arc(dx+Math.sin(now/90+j)*z,dy-z*(1.5+j),(1.6+j)*z,0,7);X.fill()}
+  X.save();X.globalAlpha=q.al;X.translate(mx,my);X.scale(PLANT_ESC,PLANT_ESC);X.translate(-mx,-my);veh('tractor',mx,my,V,a.co,now,'plant');X.restore();
+  for(const n of frente)n[1]();
+  X.restore()}
 /* chamada logo depois de cada gleba: o que está na frente dela é pintado depois e cobre a máquina */
 function animGleba(i,now){if(!ANI.length)return;for(const a of ANI){if(a.i!==i||a.kind==='tornado'||a.kind==='cannon'||now-a.t0>a.dur)continue;
-  if(a.cr){if(colhDe(i,now)===a)colhPinta(a,now);continue}anim(a,now)}}
+  if(a.cr){if(colhDe(i,now)===a)(a.cr.pl?plantPinta:colhPinta)(a,now);continue}anim(a,now)}}
 function drawPickWorkersForTile(i,now){animGleba(i,now);for(const a of ANI){if(a.kind!=='pick'||a.cr||a.i!==i||now-a.t0>a.dur)continue;const x0=i%N,y0=i/N|0,t=T[i],e=t.e,z=tw/50,p=Math.min(1,(now-a.t0)/a.dur),sc=(u,v)=>[ox+(x0+u-y0-v)*tw/2,oy+(x0+u+y0+v)*th/2-e*es],spots=[[-.39,-.24],[.39,-.24],[-.39,.24],[.39,.24]];for(let k=0;k<spots.length;k++){const b=spots[k],w=Math.sin(now/800+k*2)*.025,h=Math.cos(now/900+k)*.018,[px2,py2]=sc(b[0]+w,b[1]+h);ppl(px2,py2,k,now,'pick')}}}
 function drawFTX(now){for(let q=FTX.length-1;q>=0;q--){const f=FTX[q],a=now-f.t0;if(a>4000){FTX.splice(q,1);continue}const x=f.i%N,y=f.i/N|0,e=T[f.i].e,cx=ox+(x-y)*tw/2,cy=oy+(x+y)*th/2-e*es-th*.35-(a/4000)*tw*.5;X.globalAlpha=a>3500?(4000-a)/500:1;X.font='bold '+Math.max(11,tw*.2)+'px Tahoma';X.textAlign='center';X.lineWidth=3.5;X.strokeStyle='#000';X.strokeText(f.txt,cx,cy);X.fillStyle='#fff';X.fillText(f.txt,cx,cy);X.globalAlpha=1}}
 function irrig(t,i,now){if(!t.ir||t.ir<1)return;const x0=i%N,y0=i/N|0,e=t.e,L=t.ir,source=waterSourceAt(x0,y0,6),on=source.kind==='surface'?(S.sw??0)>=.45:(S.aq??0)>.19,act=on&&S.rain<=0&&t.pumpOn!==false&&!t.dry,sp=(xx,yy,h)=>[ox+(xx-yy)*tw/2,oy+(xx+yy)*th/2-e*es-h],c=sp(x0,y0,0),R2=IRR[L]+.5;
@@ -15693,7 +15735,7 @@ if(t.o){const co=[[cx,cy-th/2],[cx+tw/2,cy],[cx,cy+th/2],[cx-tw/2,cy]];
 [[1,0,1,2],[0,1,2,3],[-1,0,0,3],[0,-1,0,1]].forEach(([dx,dy,a,b])=>{const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=N||!T[ny*N+nx].o){X.strokeStyle='#e9d9b0';X.lineWidth=1.6;ln2(co[a],co[b]);ln2([co[a][0],co[a][1]-tw*.05],[co[b][0],co[b][1]-tw*.05]);X.lineWidth=2;ln2(co[a],[co[a][0],co[a][1]-tw*.07]);ln2(co[b],[co[b][0],co[b][1]-tw*.07])}})}
 if(t.og){X.strokeStyle=t.og==2?'#2ecc40':'#c8e04a';X.lineWidth=2;dia(cx,cy);X.stroke()}
 if(soil){X.lineWidth=1;if(!CH)for(let k=-.4;k<.5;k+=.2){X.strokeStyle='rgba(40,20,5,.4)';ln2(P(cx,cy,-.5,k),P(cx,cy,.5,k));X.strokeStyle='rgba(255,230,190,.12)';ln2(P(cx,cy,-.5,k+.04),P(cx,cy,.5,k+.04))}
-if(s==2){dia(cx,cy);X.fillStyle=`rgba(70,130,220,${.15*t.w})`;X.fill();if(t.cannonWet>0){dia(cx,cy);X.fillStyle=`rgba(20,25,40,${.18*t.cannonWet})`;X.fill()}const gr=Math.min(t.g,1);const kk=t.k,ve=t.ve&&TREEK.includes(kk),D=[4,6,4,5,4,3,5,3,6,4,4,4,4,5,2,2,4,6,6,5,5,5,4,4,3,3,5,3,2][kk];if(kk==8){dia(cx,cy);X.fillStyle='rgba(60,140,200,.6)';X.fill()}else if([7,14,15].includes(kk)){dia(cx,cy);X.fillStyle='rgba(90,175,60,.55)';X.fill()}else if([1,2,3,6,9,13].includes(kk)&&!t.dead){dia(cx,cy);X.fillStyle=`rgba(${kk==1&&gr>=1?'224,176,74':kk==2&&gr>=1?'190,170,70':'70,150,55'},${.4*gr})`;X.fill()}
+if(s==2){dia(cx,cy);X.fillStyle=`rgba(70,130,220,${.15*t.w})`;X.fill();if(t.cannonWet>0){dia(cx,cy);X.fillStyle=`rgba(20,25,40,${.18*t.cannonWet})`;X.fill()}const gr=Math.min(t.g,1);const kk=t.k,ve=t.ve&&TREEK.includes(kk),D=[4,6,4,5,4,3,5,3,6,4,4,4,4,5,2,2,4,6,6,5,5,5,4,4,3,3,5,3,2][kk];if(plantioEm(i,now)){}else if(kk==8){dia(cx,cy);X.fillStyle='rgba(60,140,200,.6)';X.fill()}else if([7,14,15].includes(kk)){dia(cx,cy);X.fillStyle='rgba(90,175,60,.55)';X.fill()}else if([1,2,3,6,9,13].includes(kk)&&!t.dead){dia(cx,cy);X.fillStyle=`rgba(${kk==1&&gr>=1?'224,176,74':kk==2&&gr>=1?'190,170,70':'70,150,55'},${.4*gr})`;X.fill()}
 if(colhDe(i,now)){}else if(FTS_ON){const st=ve?ftsStagePer(gr):ftsStage(gr,gr>=1);ftsCrop(ftsCanvas('f'+kk+'_'+st+(t.dead?'d':'')+(ov?'s':''),()=>FTS.field(kk,st,t.dead,true,!!ov)),cx,cy)}else{GPH=ve?gr:-1;for(let q=0;q<D;q++)for(let p2=0;p2<D;p2++){const u=-.42+.84*p2/(D-1),v=-.42+.84*q/(D-1),sd=hs(i+u*9,v*7+3),[px,py]=P(cx,cy,u+(sd-.5)*.04,v+(hs(v,u)-.5)*.04);plantHD(kk,px,py,ve?Math.max(gr,.9):gr,gr>=1,t.dead,sd)}}
 if(t.wd>.4)for(let k=0;k<4;k++){const[px,py]=P(cx,cy,(hs(i,k+9)-.5)*.8,(hs(k,i+5)-.5)*.8);X.fillStyle='#8a9a3a';X.beginPath();X.ellipse(px,py-1,tw*.04,tw*.025,0,0,7);X.fill()}
 
@@ -15768,7 +15810,7 @@ if(t.o){const co=[[cx,cy-th/2],[cx+tw/2,cy],[cx,cy+th/2],[cx-tw/2,cy]];
 for(let z=0;z<FIELD_EDGE_DEF.length;z++){const q=FIELD_EDGE_DEF[z],dx=q[0],dy=q[1],a=q[2],b=q[3],nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=N||ny>=N||!T[ny*N+nx].o){X.strokeStyle='#e9d9b0';X.lineWidth=1.6;ln2(co[a],co[b]);ln2([co[a][0],co[a][1]-tw*.05],[co[b][0],co[b][1]-tw*.05]);X.lineWidth=2;ln2(co[a],[co[a][0],co[a][1]-tw*.07]);ln2(co[b],[co[b][0],co[b][1]-tw*.07])}}}
 if(t.og){X.strokeStyle=t.og==2?'#2ecc40':'#c8e04a';X.lineWidth=2;dia(cx,cy);X.stroke()}
 if(soil){X.lineWidth=1;for(let k=-.4;k<.5;k+=.2){X.strokeStyle='rgba(40,20,5,.4)';ln2(P(cx,cy,-.5,k),P(cx,cy,.5,k));X.strokeStyle='rgba(255,230,190,.12)';ln2(P(cx,cy,-.5,k+.04),P(cx,cy,.5,k+.04))}
-if(s==2){dia(cx,cy);X.fillStyle=`rgba(70,130,220,${.15*t.w})`;X.fill();if(t.cannonWet>0){dia(cx,cy);X.fillStyle=`rgba(20,25,40,${.18*t.cannonWet})`;X.fill()}const gr=Math.min(t.g,1);const kk=t.k,ve=t.ve&&TREEK.includes(kk),D=[4,6,4,5,4,3,5,3,6,4,4,4,4,5,2,2,4,6,6,5,5,5,4,4,3,3,5,3,2][kk];if(kk==8){dia(cx,cy);X.fillStyle='rgba(60,140,200,.6)';X.fill()}else if([7,14,15].includes(kk)){dia(cx,cy);X.fillStyle='rgba(90,175,60,.55)';X.fill()}else if([1,2,3,6,9,13].includes(kk)&&!t.dead){dia(cx,cy);X.fillStyle=`rgba(${kk==1&&gr>=1?'224,176,74':kk==2&&gr>=1?'190,170,70':'70,150,55'},${.4*gr})`;X.fill()}
+if(s==2){dia(cx,cy);X.fillStyle=`rgba(70,130,220,${.15*t.w})`;X.fill();if(t.cannonWet>0){dia(cx,cy);X.fillStyle=`rgba(20,25,40,${.18*t.cannonWet})`;X.fill()}const gr=Math.min(t.g,1);const kk=t.k,ve=t.ve&&TREEK.includes(kk),D=[4,6,4,5,4,3,5,3,6,4,4,4,4,5,2,2,4,6,6,5,5,5,4,4,3,3,5,3,2][kk];if(plantioEm(i,now)){}else if(kk==8){dia(cx,cy);X.fillStyle='rgba(60,140,200,.6)';X.fill()}else if([7,14,15].includes(kk)){dia(cx,cy);X.fillStyle='rgba(90,175,60,.55)';X.fill()}else if([1,2,3,6,9,13].includes(kk)&&!t.dead){dia(cx,cy);X.fillStyle=`rgba(${kk==1&&gr>=1?'224,176,74':kk==2&&gr>=1?'190,170,70':'70,150,55'},${.4*gr})`;X.fill()}
 GPH=ve?1:-1;GPP=ve?(gr<.6?0:gr<.82?1:gr<1?2:3):-1;
 // Bases dentro do losango útil da gleba de 60×30 px. O pequeno recuo mantém
 // as sombras de contato dentro do terreno, em vez de cruzarem as bordas.
@@ -17484,13 +17526,14 @@ uiBlockUntil=0;uiLastTarget=null;uiLastClickAt=0;
 
   function livPanel(i) {
     const t = T[i], L = LIV[t.sp], v = ens(t), id = L.id, k = 'p' + i; curI = i;
+    const mudar = `<p><button onclick="startMoveBuilding(${i})">🔄 Mover construção${heads(v) ? ' e animais' : ''} (${fmt(moveCost(8))})</button></p>`;
     if (id === 'corte' && !v.mode) {
       const h = `<p><b>${L.em} ${L.b}</b>: o que este pasto vai fazer?</p>` + MODES.map(([m, n, d]) => `<p>${btn(`livMode(${i},'${m}')`, n)} ${d}. Aguenta até <b>${CAPM[m]} cabeças</b>.</p>`).join('') +
-        `<p><small>A cria produz bezerros, a recria faz o bezerro crescer e a engorda termina o boi. Cada pasto faz uma coisa; dá para levar animais de um para outro.</small></p>`;
+        `<p><small>A cria produz bezerros, a recria faz o bezerro crescer e a engorda termina o boi. Cada pasto faz uma coisa; dá para levar animais de um para outro.</small></p>` + mudar;
       return livWin(k, L.em + ' ' + L.b, h);
     }
     const modeSw = id === 'corte' && heads(v) === 0 ? `<p>Tipo do pasto: ${MODES.map(([m, n]) => `<button ${v.mode === m ? 'style="font-weight:bold;background:#cfe8cf"' : ''} onclick="livMode(${i},'${m}')">${n}</button>`).join(' ')}</p>` : '';
-    const foot = `<p><button onclick="livHub()">🐄 Ver toda a pecuária</button></p>`;
+    const foot = mudar + `<p><button onclick="livHub()">🐄 Ver toda a pecuária</button></p>`;
     const isC = id === 'corte', titulo = L.em + ' ' + L.b + (isC ? ' — ' + MODE_N[v.mode] : '');
     if (isC && v.mode === 'cria') return livWin(k, titulo, modeSw + panelCria(i, t, v, L) + foot);
     if (id === 'leite') return livWin(k, titulo, panelLeite(i, t, v, L) + foot);
@@ -22257,7 +22300,7 @@ const IRRIG = (() => {
     ['O jogo pausou sozinho', ['Há uma <b>pausa automática</b> quando uma praga chega ao limite ou falta água na fase crítica. Resolva e aperte 1× (ou outro) para continuar.', 'Janelas abertas também pausam o jogo.']],
     ['Como desbloqueio uma cultura?', ['Cada cultura tem um nível de fazenda mínimo. O nível sobe com o faturamento acumulado (R$ 500 mil, 1 mi...). Veja no Guia de culturas e no painel da fazenda.']],
     ['Como vendo ou compro uma gleba?', ['Ferramenta <b>🟫 Compra de Terra</b> (aba Fazenda): só glebas vizinhas das suas. Numa gleba sua e vazia, a mesma ferramenta oferece a venda por 80% do valor.']],
-    ['Como construo poço, irrigação ou prédios?', ['<b>Fazenda → Construir</b>. Escolha o item no seletor da barra (ícone de construção) e toque numa gleba vazia sua; para irrigação, toque no poço.', 'Para financiar, use o Banco (Pronamp Moderfrota, Proirriga ou Instalação Pecuária).']],
+    ['Como construo poço, irrigação ou prédios?', ['<b>Fazenda → Construir</b>. Escolha o item no seletor da barra (ícone de construção) e toque numa gleba vazia sua; para irrigação, toque no poço.', 'Para financiar, use o Banco (Pronamp Moderfrota, Proirriga ou Instalação Pecuária).', 'Para mudar de gleba, toque na construção, em <b>🔄 Mover construção</b> e na nova gleba, vazia ou arada. O preço aparece no botão; na pecuária, os animais vão junto.']],
     ['Como converto para orgânico?', ['Sem ferramenta escolhida, toque numa gleba sua e vazia e use "Converter para orgânico" (R$ 8.000). São 12 meses sem químicos.']],
     ['O que é a faixa de alertas?', ['Os chips vermelhos no alto avisam de praga, falta de água, contas a pagar, parcela vencendo e caixa baixo. Toque para ir ao problema.']],
     ['Como entendo uma gleba?', ['Solte a ferramenta (toque de novo no botão dela), toque na gleba e leia de cima para baixo: cultura e fase, água, sanidade, daninhas, fertilidade e dica. É a melhor ferramenta de ensino do jogo.']],
@@ -24207,7 +24250,7 @@ ${A ? (A.no ? '<div class="at-n">📋 Já está no plano de trabalho.</div>' : `
       + (ls.length ? `<h4>Dívidas, da mais cara para a mais barata</h4><table class="at-t"><tr><th>Contrato<th class="v">Saldo<th class="v">Juros ao ano</tr>${ls.map(l => `<tr><td>${creditLineName(l)}<td class="v">${rs(l.balance)}<td class="v">${dec(l.annualRate * 100, 1)}%</tr>`).join('')}</table><div class="at-n">Se for antecipar, comece pela de cima.</div>` : '') + PE();
   }
   function tInvestir() {
-    const { fl } = acoes(), res = reserva(), sob = fl.min - res, mq = maquinas(), pc = poco(), mg = margemGleba(), terra = landMarketBase() * (Number(S.lm) || 1), pt = mg > 0 ? terra / mg : 99, its = [], cpN = stockKg() / cap();
+    const { fl } = acoes(), res = reserva(), sob = fl.min - res, mq = maquinas(), pc = poco(), mg = margemGleba(), terra = landMarketBase() * (Number(S.lm) || 1), pt = mg > 0 ? terra / mg : 99, its = [], cpN = secoUsedKg() / capSeco();
     if (mq[0]) its.push({ r: mq[0].saldo / mq[0].cap, n: '🚜 ' + mq[0].n, c: mq[0].cap, ok: mq[0].saldo > mq[0].cap * .08, x: mq.map(m => `<b>${m.n}</b> (${rs(m.cap)}): economiza ${rs(m.ganho)} por ano em ~${Math.round(m.ops)} operações; ter a máquina custa ${rs(m.posse)} (manutenção e depreciação). Empata com ${Math.ceil(m.empate)} operações por ano.`).join('<br>') + (mq[0].est ? '<br><small>Ainda não há um ano de histórico: estimei duas safras por gleba.</small>' : '') });
     if (pc) its.push({ r: pc.r, n: `💧 Poço com gotejamento na gleba ${gid(pc.i)}`, c: pc.c, ok: pc.r > .16, x: `Atende ${plural(pc.n, 'gleba vizinha', 'glebas vizinhas')}. A seca tira delas, em média, ${rs(pc.v)} por ano, e a irrigação devolve isso. Potencial de água de ${p100(pc.gw)}; chance de furo seco de ${p100(pc.seco)}. ${pc.r > .05 ? `Retorno em cerca de ${dec(1 / pc.r, 1)} anos.` : 'Nesta região e com estas culturas, a chuva quase sempre basta: o investimento não se paga.'}` });
     if (mg > 0) its.push({ r: mg / terra, n: '🟫 Mais uma gleba', c: terra, ok: pt < 6 && livres().length === 0, x: `Uma gleba bem conduzida deixa perto de ${rs(mg)} por ano: a terra se paga em ${dec(pt, 1)} anos, sem contar a valorização. ${livres().length ? `Mas você tem ${plural(livres().length, 'gleba parada', 'glebas paradas')}. Ocupe primeiro o que já é seu.` : 'O próximo pedaço sempre custa mais que o anterior.'}` });
@@ -24720,7 +24763,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
   function hoje() {
     const f = ['', 'fraca', 'moderada', 'forte', 'tempestade'], r = (k, t, d) => `<div class="zop" style="cursor:default">${ic(k)}<span>${t}${d ? `<small>${d}</small>` : ''}</span><b></b></div>`;
     jan(fdate(S.d) + ' · ' + EST[sea()], pap(r(S.rain > 0 ? 'chuva' : S.dro > 0 ? 'seca' : 'sol', S.rain > 0 ? 'Chuva ' + f[S.rainIntensity || 2] : S.dro > 0 ? 'Seca, faltam uns ' + S.dro + ' dias' : 'Tempo firme', S.fc ? (S.fc.t == 'r' ? 'Chuva' : 'Seca') + ' prevista em ' + S.fc.n + ' dias' : '')
-      + r('estoque', 'Armazém: ' + num(tot() / 1000) + ' de ' + num(cap() / 1000) + ' toneladas', tot() > cap() * .9 ? 'Quase cheio: venda ou construa silo' : '') + r('poco', 'Água embaixo da terra: ' + pc(S.aq) + '%', S.aq < .19 ? 'Muito baixa: os poços param' : '')
+      + r('estoque', 'Armazém: ' + num(tot() / 1000) + ' de ' + num(cap() / 1000) + ' toneladas', secoUsedKg() > capSeco() * .9 ? (camaraCapKg() ? 'Fora da câmara fria está quase cheio: venda ou construa silo' : 'Quase cheio: venda ou construa silo') : '') + r('poco', 'Água embaixo da terra: ' + pc(S.aq) + '%', S.aq < .19 ? 'Muito baixa: os poços param' : '')
       + (S.loan ? op('banco', 'Dívida no banco', '', 'bk()', mil(S.loan)) : '')
       + `<p>Velocidade do jogo</p><div class="zx" style="gap:5px">${SPB.filter(x => x[1]).map(([l, v]) => `<button type="button" class="zop zg ${spd === v ? 'sl' : ''}" style="display:block;text-align:center" onclick="IFC.vel(${v})">${l}</button>`).join('')}</div>`));
   }
@@ -24977,7 +25020,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
   /* ---------- gleba: "Ver mais", poço e outras construções ---------- */
   resumo('info', function (i) {
     const t = T[i]; if (!t || t.s === 8 || t.z > 1 || t.initialBuilding || !t.o) return false;
-    const x = i % N, y = i / N | 0, L = [], D = [], mv = [3, 4, 5, 6, 10, 11].includes(Number(t.s)) ? op('local', 'Mudar de lugar', '', `startMoveBuilding(${i})`, '›') : '', foot = pe('info', [i]);
+    const x = i % N, y = i / N | 0, L = [], D = [], mv = MOVE_B.includes(Number(t.s)) ? op('local', 'Mudar de lugar', '', `startMoveBuilding(${i})`, mil(moveCost(t.s))) : '', foot = pe('info', [i]);
     if (t.s === 10) {
       const n = t.ir || 0, src = waterSourceAt(x, y, 6).kind === 'surface', lig = t.pumpOn !== false;
       const st = t.dry ? 'Este poço deu seco' : !n ? 'Ainda não rega. Instale o gotejamento' : !lig ? 'Desligada por você' : S.rain > 0 ? 'Parada porque está chovendo' : !src && S.aq <= .19 ? 'Parada: pouca água embaixo da terra' : src && S.sw < SURFACE_WATER_MIN ? 'Parada: rio ou lago muito baixo' : 'Regando sozinha';
@@ -25136,7 +25179,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
       ['mercado', 'Vender bem', foto(3, 'Tela do Mercado') + ul(['Veja se o preço está subindo ou caindo antes de vender.', 'O gráfico mostra os meses em que o preço costuma subir e cair.', 'Compare o preço atual com o preço mínimo para não ter prejuízo.', 'Verdura e fruta estragam: venda logo ou construa a câmara fria.', 'A <b>cooperativa</b> dá desconto e paga um pouco mais.'])],
       ['pecuaria', 'Criar animais', ol(['Em <b>Construir</b>, escolha um curral, uma granja ou um tanque.', 'Toque nele e compre os animais.', 'Tenha milho e soja guardados: a ração fica mais barata.', 'Vacine e chame o veterinário de vez em quando.', 'Venda quando aparecer <b>pronto para vender</b>.'])],
       ['banco', 'Banco e seguro', ul(['O empréstimo <b>para plantar</b> só é pago depois da colheita.', 'Pagar em dia aumenta a confiança do banco e baixa os juros.', 'O <b>seguro</b> paga quando o clima estraga a lavoura. Praga não entra. Para fazer junto, marque <b>Plantar com seguro</b> na hora de plantar.', 'Se faltar dinheiro, a conta fica atrasada e a dívida cresce.'])],
-      ['construir', 'Crescer a fazenda', ul(['Terra: abra <b>Construir</b> e toque em <b>Comprar ou vender terra</b>.', 'Quanto mais você vende, mais sobe de nível e libera culturas.', 'Complete as <b>metas</b> para ganhar dinheiro.', 'O <b>agrônomo</b> visita a cada 3 meses e diz o que fazer primeiro.'])],
+      ['construir', 'Crescer a fazenda', ul(['Terra: abra <b>Construir</b> e toque em <b>Comprar ou vender terra</b>.', 'Para mudar uma construção de lugar, toque nela e em <b>Mover construção</b> ou <b>Mudar de lugar</b>. Os animais vão junto.', 'Quanto mais você vende, mais sobe de nível e libera culturas.', 'Complete as <b>metas</b> para ganhar dinheiro.', 'O <b>agrônomo</b> visita a cada 3 meses e diz o que fazer primeiro.'])],
       ['controles', 'Trocar a interface', '<p>Abra o menu, depois <b>Ajustes</b> e <b>Interface</b>. Dá para trocar a qualquer hora sem perder nada.</p>']
     ];
     return '<p>Toque num assunto:</p>' + TP.map(([k, t, c]) => abre(k, t, '', '›', c)).join('') + (noInicio ? '<div class="zpe"><button type="button" onclick="TXT.ajudaToda()">Ajuda completa</button><button type="button" onclick="closeIntroModal()">Fechar</button></div>' : pe('helpMenu', [], '', 'Ajuda completa')) + '<p class="zmut" style="text-align:center">A ajuda completa mostra as telas da interface Atual.</p>';
