@@ -9523,6 +9523,18 @@ function rotationPestFactor(t){
  if(hist.length&&isLegumeCrop(hist[hist.length-1].k)&&!isLegumeCrop(t.k))pressure-=.14;
  return Math.max(.72,Math.min(1.65,1+pressure));
 }
+/* ---------- monocultura: risco por gleba, perda por repetição e perda por praga ---------- */
+/* chance diária de foco em cada gleba; cresce com vizinhas iguais, safras repetidas e pomar velho */
+const PEST_DAILY=.002,MONO_SENS=new Set([6,12,23,25,26]);   // batata, tomate, pimentão, melancia e morango: não toleram repetição
+function pestRiskMult(rep,cyc,nviz,rf){return Math.min(6,(1+.5*Math.min(4,Number(rep)||0)+.08*Math.min(6,Number(cyc)||0)+.15*(Number(nviz)||0))*(Number(rf)||1))}
+function pestDaily(t,i){return PEST_DAILY*(S.dc>S.d?.48:1)*DF().pg*pestRiskMult(t.rep,t.cyc,nsm(t,i),rotationPestFactor(t))}
+/* quanto a infestação cresce por dia e em quantos dias a lavoura se perde */
+function pestGrow(t,i){return .045*(1+(t.rep||0)*.25+(t.cyc||0)*.04+nsm(t,i)*.04)*rotationPestFactor(t)*(t.pe==2&&S.rain>0?1.4:1)*bioSlow(t,i)}
+function pestDaysLeft(t,i){return Math.ceil((1-Math.min(1,t.pl||0))/Math.max(.005,pestGrow(t,i)))+Math.max(1,5-(t.pz||0))}
+function monoLoss(k,rep){rep=Math.max(0,Number(rep)||0);return MONO_SENS.has(Number(k))?Math.min(.50,rep*.10):Math.min(.18,rep*.06)}
+/* praga tratada tarde tira produção; vale só para o ciclo em que aconteceu */
+function pestLoss(t){const g=t&&t.pgd;return g&&Number(g.cs)===Number(t.cropStartDate)?Math.max(0,Math.min(.45,Number(g.v)||0)):0}
+function pestHurt(t,de){const a=Math.max(.25,Number(de)||0),b=Math.max(.25,Number(t.pl)||0);let v=Math.max(0,Math.min(.6,b)-a)*.08+Math.max(0,Math.min(1,b)-Math.max(.6,a))*.35;if(b>=1)v+=.03;if(v>0)t.pgd={cs:Number(t.cropStartDate),v:Math.min(.45,pestLoss(t)+v)}}
 function recordCropHistory(t,day){
  if(!t||!Number.isInteger(Number(t.k)))return;
  t.cropHistory=Array.isArray(t.cropHistory)?t.cropHistory:[];
@@ -10255,7 +10267,7 @@ function drawLayerValue(ov,t,i,cx,cy){
 function note(s,i){S.nt=S.nt||[];{/* J17: o mesmo aviso (ignorando números) só uma vez por dia */const key=String(s).replace(/[\d.,]+/g,'#');if(S.nt.some(n=>n&&n.d===S.d&&String(n.t).replace(/[\d.,]+/g,'#')===key))return;}sfx(/^🎯/.test(s)?'goal':'note');S.nt.unshift({d:S.d,t:s,i});if(S.nt.length>40)S.nt.pop();S.nu=(S.nu||0)+1;toast(s);ui()}
 function nt(){S.nu=0;const L=S.nt||[];win('🔔 Notificações',L.length?L.map(n=>{const cn=cal(n.d),m=cn.m;return `<p><small>${MES[m]} · ${EST[seDia(m,cn.day)]}</small><br>${n.t}${n.i>=0?` <button onclick="gl(${n.i})">Ir</button>`:''}</p>`}).join(''):'<p>Nada por aqui ainda.</p>');ui()}
 function gl(i){const x=i%N,y=i/N|0;ox=W/2-(x-y)*tw/2;oy=H/2-(x+y)*th/2+T[i].e*es;cw()}
-function risk(t){if(t.s!=2||t.dead||t.pe)return 0;let r=0;if(S.rain>0||t.w>.85||(S.fc&&S.fc.t=='r'))r=.7;if(t.w<SOIL_READILY_AVAILABLE_FRACTION||S.dro>0)r=Math.max(r,.6);return r+(t.wd>.5?.1:0)}
+function risk(t){if(t.s!=2||t.dead||t.pe)return 0;let r=0;if(S.rain>0||t.w>.85||(S.fc&&S.fc.t=='r'))r=.7;if(t.w<SOIL_READILY_AVAILABLE_FRACTION||S.dro>0)r=Math.max(r,.6);return Math.min(1,r*.5+(t.wd>.5?.1:0)+.5*(pestRiskMult(t.rep,t.cyc,nsm(t,T.indexOf(t)),rotationPestFactor(t))-1)/5)}
 /* caixas de informação da barra superior; o texto completo de cada uma aparece ao tocar (ou passar o mouse) */
 let HUD_ANTES='';
 function hudEsc(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
@@ -10311,8 +10323,8 @@ function helpGameHtml(){return `<h3>🌾 Bem-vindo ao FARMTALE</h3>
 <ol>
 <li><b>Associe-se à cooperativa</b> (aba Coop): cota de R$ 5.000, devolvida se você sair, mais taxa de R$ 300 por mês. Sem associação, o botão de contrato não aparece.</li>
 <li><b>Novo contrato</b>: escolha a cultura. Só aparecem culturas com estoque ou lavoura plantada.</li>
-<li><b>Preço</b>: é o preço de mercado de hoje, travado no contrato. Não há prêmio da cooperativa neste tipo de contrato.</li>
-<li><b>Quantidade</b>: 25%, 50% ou 100% da capacidade de entrega. A capacidade é o estoque atual somado a 80% da produção esperada da lavoura plantada.</li>
+<li><b>Preço</b>: é o preço de mercado de hoje, travado no contrato. Em hortaliças e frutas, quanto maior o volume, menor o preço combinado. Não há prêmio da cooperativa neste tipo de contrato.</li>
+<li><b>Quantidade</b>: 25%, 50% ou 100% da capacidade de entrega. A capacidade é o estoque atual somado a 80% da produção esperada da lavoura plantada, menos o que já está contratado. Em hortaliças e frutas há também o limite do que o mercado absorve.</li>
 <li><b>Prazo</b>: 60, 90, 120 ou 180 dias. Você pode ter até 6 contratos abertos ao mesmo tempo.</li>
 <li><b>Entrega</b>: no vencimento, o jogo entrega automaticamente o estoque convencional ao preço travado, até a quantidade contratada. Se quiser entregar antes, use <b>Entregar agora</b>.</li>
 <li><b>Cumprimento</b>: se entregar tudo, o contrato fica <b>cumprido</b> e o valor entra no caixa e na receita do ano.</li>
@@ -10324,7 +10336,7 @@ function helpGameHtml(){return `<h3>🌾 Bem-vindo ao FARMTALE</h3>
 <h3>💧 Irrigação</h3>
 <ul><li>Primeiro perfure um <b>Poço</b> (R$ 50.000 + R$ 450/m de profundidade, risco de furo seco).</li><li>Depois instale irrigação: Gotejamento (R$ 150.000, raio 1), Aspersor (R$ 300.000, raio 2), Canhão (R$ 625.000, raio 3), Pivô Central (R$ 1.125.000, raio 4).</li><li>Cada nível irriga mais glebas ao redor do poço.</li><li>Poços param de bombear quando o lençol freático global cai abaixo de 20%. Lagos/rios próximos (até 6 glebas) são priorizados como fonte renovável; a captação superficial pausa abaixo do limite de disponibilidade.</li></ul>
 <h3>🐛 Pragas, doenças e daninhas</h3>
-<ul><li>Cada cultura tem as próprias pragas e doenças (ex.: soja — lagarta-da-soja, percevejo-marrom, ferrugem-asiática; café — broca, bicho-mineiro, ferrugem; morango — ácaro-rajado, mofo-cinzento). Elas surgem conforme umidade, monocultura e vizinhança.</li><li>Com infestação a partir de 25% os detalhes da gleba (toque nela) identificam o alvo e indica os produtos. Cada molécula tem eficácia <b>alta</b>, <b>parcial</b> ou <b>baixa</b> conforme o grupo do alvo (lagarta, sugador, broca, ácaro, minador, ferrugem, fungo foliar, míldio, bacteriose, mofo).</li><li>Químicos: lambda-cialotrina, imidacloprido, clorpirifós, clorantraniliprole (lagartas), abamectina (ácaros e minadores); azoxistrobina + ciproconazol (ferrugens), tebuconazol (fungos foliares), mancozebe, oxicloreto de cobre (bacterioses), metalaxil-M + mancozebe (míldio e requeima) e fluazinam (mofos).</li><li>Biológicos (🦠) mantêm o selo orgânico e podem ser usados em qualquer lavoura: <b>sem praga</b> fazem liberação preventiva (inimigos naturais protegem 45 dias, microbianos 25 dias, evitando focos e freando a infestação); <b>com praga</b> tentam o controle curativo. São 22 produtos: Bt e baculovírus (lagartas), Trichogramma (ovos de lagartas), Telenomus (percevejos), Cotesia (broca-da-cana), Beauveria, Metarhizium e Cordyceps (sugadores e brocas), Neoseiulus (ácaros), Chrysoperla (pulgões), Orius (tripes), parasitoides de minadores, nematoides entomopatogênicos (larvas de solo); Bacillus subtilis, amyloliquefaciens, pumilus e velezensis (manchas, ferrugens, míldios, bacterioses), Trichoderma e Coniothyrium (mofo-branco e podridões), Clonostachys (mofo-cinzento), Lecanicillium (ferrugens) e Pseudomonas (bacterioses).</li><li>Monocultura (repetir cultura na mesma gleba) aumenta pragas em até 60%.</li><li>Rotacione com soja, feijão ou alfafa (fixam nitrogênio).</li></ul>
+<ul><li>Cada cultura tem as próprias pragas e doenças (ex.: soja — lagarta-da-soja, percevejo-marrom, ferrugem-asiática; café — broca, bicho-mineiro, ferrugem; morango — ácaro-rajado, mofo-cinzento). Cada gleba tem a própria chance de foco, que sobe com umidade, monocultura e vizinhas da mesma cultura. Tratar tarde tira parte da colheita.</li><li>Com infestação a partir de 25% os detalhes da gleba (toque nela) identificam o alvo e indica os produtos. Cada molécula tem eficácia <b>alta</b>, <b>parcial</b> ou <b>baixa</b> conforme o grupo do alvo (lagarta, sugador, broca, ácaro, minador, ferrugem, fungo foliar, míldio, bacteriose, mofo).</li><li>Químicos: lambda-cialotrina, imidacloprido, clorpirifós, clorantraniliprole (lagartas), abamectina (ácaros e minadores); azoxistrobina + ciproconazol (ferrugens), tebuconazol (fungos foliares), mancozebe, oxicloreto de cobre (bacterioses), metalaxil-M + mancozebe (míldio e requeima) e fluazinam (mofos).</li><li>Biológicos (🦠) mantêm o selo orgânico e podem ser usados em qualquer lavoura: <b>sem praga</b> fazem liberação preventiva (inimigos naturais protegem 45 dias, microbianos 25 dias, evitando focos e freando a infestação); <b>com praga</b> tentam o controle curativo. São 22 produtos: Bt e baculovírus (lagartas), Trichogramma (ovos de lagartas), Telenomus (percevejos), Cotesia (broca-da-cana), Beauveria, Metarhizium e Cordyceps (sugadores e brocas), Neoseiulus (ácaros), Chrysoperla (pulgões), Orius (tripes), parasitoides de minadores, nematoides entomopatogênicos (larvas de solo); Bacillus subtilis, amyloliquefaciens, pumilus e velezensis (manchas, ferrugens, míldios, bacterioses), Trichoderma e Coniothyrium (mofo-branco e podridões), Clonostachys (mofo-cinzento), Lecanicillium (ferrugens) e Pseudomonas (bacterioses).</li><li>Monocultura (repetir cultura na mesma gleba) aumenta pragas em até 60%.</li><li>Rotacione com soja, feijão ou alfafa (fixam nitrogênio).</li></ul>
 <h3>🌾 Culturas anuais × perenes</h3>
 <ul><li><b>Anuais</b>: plantio → colheita → preparo do solo de novo. Ex.: milho, soja, feijão, trigo, arroz.</li><li><b>Perenes</b>: alfafa, cana, café, laranja, banana, uva e abacate. Plantam uma vez e colhem várias safras.</li><li>Perenes têm declínio de produtividade em ciclos consecutivos na mesma gleba. Faça adubação pesada ou rotacione.</li><li><b>Formação</b>: café e uva levam ~14 meses e laranja e abacate ~26 meses até o 1º ciclo produtivo. Nesse período não há colheita e há custo mensal de formação.</li><li>O maracujá perde produtividade a partir do 4º ciclo; replante para renovar.</li><li>O custo de plantio de perenes cobre só a implantação; a colheita de cada safra é paga na hora de colher, proporcional à produção.</li></ul>
 <h3>🌿 Modo orgânico</h3>
@@ -10676,7 +10688,10 @@ function marketCapacityKg(k){
  // Parâmetros de jogo já existentes; aplicados separadamente a cada canal, sem alegar serem dados oficiais.
  return cap[k]*1000*2.2*(1+.6*tl+.3*cv)*(hasPacking()&&STOCK_PERISHABLE_CROPS.has(k)?1.25:1);
 }
-function marketFlowNow(k,channel='regional'){
+/* os canais disputam os mesmos compradores: 60% do que foi vendido num deles pesa também nos outros */
+const MARKET_CROSS=.6;
+function marketFlowNow(k,channel='regional'){return MARKET_CHANNELS.reduce((a,c)=>a+marketFlowOwn(k,c)*(c===channel?1:MARKET_CROSS),0)}
+function marketFlowOwn(k,channel='regional'){
  const f=channel==='regional'?(S&&S.mktFlow&&S.mktFlow[k]):(S&&S.mktFlowByChannel&&S.mktFlowByChannel[channel]&&S.mktFlowByChannel[channel][k]);
  if(!f)return 0;
  return Math.max(0,(Number(f.kg)||0)*Math.pow(.5,Math.max(0,Number(S.d)-Number(f.d))/20));
@@ -10694,12 +10709,12 @@ function applyMarketSaturation(k,quantity,channel='regional'){
  k=Number(k);if(!marketSatCrops().includes(k))return;
  const kg=qtyKg(k,Math.max(0,Number(quantity)||0));if(!kg)return;
  if(channel==='regional'){
-  S.mktFlow=S.mktFlow||[];S.mktFlow[k]={d:Number(S.d),kg:marketFlowNow(k,'regional')+kg};
+  S.mktFlow=S.mktFlow||[];S.mktFlow[k]={d:Number(S.d),kg:marketFlowOwn(k,'regional')+kg};
   S.marketSat=S.marketSat||Array(NT).fill(1);S.marketSat[k]=marketSaturationFactor(k,'regional');
  }else{
   S.mktFlowByChannel=S.mktFlowByChannel||{};
   S.mktFlowByChannel[channel]=S.mktFlowByChannel[channel]||[];
-  S.mktFlowByChannel[channel][k]={d:Number(S.d),kg:marketFlowNow(k,channel)+kg};
+  S.mktFlowByChannel[channel][k]={d:Number(S.d),kg:marketFlowOwn(k,channel)+kg};
  }
 }
 function marketSellImpact(k,used,take,channel='regional'){
@@ -10723,12 +10738,21 @@ function marketNoteHTML(k){
 }
 /* contratos a termo (preço fixo, sem prêmio, multa de 15% do não entregue) */
 function fwdEnsure(){if(!S)return;if(!Array.isArray(S.fw))S.fw=[];if(!Number.isFinite(Number(S.fwSeq)))S.fwSeq=1}
+/* limite do contrato: o que dá para entregar e, em hortaliças e frutas, o que o mercado absorve; o preço cai com o volume */
+function fwdLimit(k){
+ k=Number(k);const exp=T.filter(t=>t&&t.s===2&&!t.dead&&Number(t.k)===k).length*CR[k][4]*10,ja=fwdCommitted(k);
+ let q=(Number(S.inv[k])||0)+exp*.8-ja;
+ if(marketSatCrops().includes(k))q=Math.min(q,(marketCapacityKg(k)-marketFlowOwn(k,'contracts'))/unitKg(k)-ja);
+ return Math.max(0,Math.floor(q));
+}
+function fwdPrice(k,q){return Math.round(marketChannelPrice(k,'contracts')*marketSellImpact(k,fwdCommitted(k),q,'contracts')*100)/100}
 function fwdCreate(k,qty,days){
  fwdEnsure();k=Number(k);qty=Math.max(1,Math.floor(Number(qty)||0));days=Math.max(30,Math.min(240,Math.floor(Number(days)||90)));
  if(!(S.cp&&S.cp.on))return toast('🤝 Associe-se à cooperativa para firmar contratos a termo.');
  if(!(k>=0&&k<NC))return;
  if(S.fw.filter(f=>f.status==='open').length>=6)return toast('⛔ Limite de 6 contratos a termo abertos.');
- const price=Math.round(marketChannelPrice(k,'contracts')*100)/100;
+ const lim=fwdLimit(k);if(lim<1)return toast('📜 A cooperativa não aceita mais '+CR[k][1]+' em contrato por enquanto. Espere algumas semanas.');
+ qty=Math.min(qty,lim);const price=fwdPrice(k,qty);
  S.fw.push({id:S.fwSeq++,k,q:qty,p:price,d:Number(S.d)+days,open:Number(S.d),status:'open',delivered:0,received:0});
  note('📜 Contrato a termo #'+(S.fwSeq-1)+': '+qty+' '+unitName(k)+' de '+CR[k][1]+' a '+fmt(price)+'/'+unitName(k)+' até '+fdate(Number(S.d)+days)+'.');
  save();coop();ui();
@@ -10751,9 +10775,9 @@ function fwdOpen(){
  let h='<p><b>📜 Contrato a termo</b><br><small>Preço fixo de hoje, sem prêmio da cooperativa. Entrega automática no vencimento com o estoque convencional; multa de 15% sobre o que faltar.</small></p>'+ks.map(k=>`<button onclick="fwdPick(${k})">${CR[k][0]} ${CR[k][1]}</button>`).join(' ');
  if(sel==null)h+=ks.length?'<p>Escolha a cultura.</p>':'<p>Você precisa ter estoque ou lavoura plantada para firmar um contrato.</p>';
  else{
-  const k=sel,stock=Number(S.inv[k])||0,exp=T.filter(t=>t&&t.s===2&&!t.dead&&Number(t.k)===k).length*CR[k][4]*10,cap=Math.max(1,Math.floor(stock+exp*.8)),p=marketChannelPrice(k,'contracts');
-  h+=`<p>${CR[k][0]} <b>${CR[k][1]}</b> · preço fixado hoje: <b>${fmt(p)}/${unitName(k)}</b> · estoque ${Math.floor(stock)} ${unitName(k)} · capacidade de entrega ~${cap}</p>`;
-  for(const pct of [25,50,100]){const q=Math.max(1,Math.floor(cap*pct/100));h+=`<p>${pct}% (${q} ${unitName(k)}, ${fmt(q*p)}): `+[60,90,120,180].map(d=>`<button onclick="fwdCreate(${k},${q},${d})">${d} dias</button>`).join(' ')+'</p>'}
+  const k=sel,stock=Number(S.inv[k])||0,cap=fwdLimit(k),p=marketChannelPrice(k,'contracts');
+  h+=`<p>${CR[k][0]} <b>${CR[k][1]}</b> · preço hoje: <b>${fmt(p)}/${unitName(k)}</b> · estoque ${Math.floor(stock)} ${unitName(k)} · limite do contrato: ${cap}</p>`+(cap<1?'<p>A cooperativa não aceita mais '+CR[k][1]+' em contrato por enquanto. Espere algumas semanas.</p>':marketSatCrops().includes(k)?'<p><small>Quanto maior o volume, menor o preço combinado.</small></p>':'');
+  if(cap>0)for(const pct of [25,50,100]){const q=Math.max(1,Math.floor(cap*pct/100)),pq=fwdPrice(k,q);h+=`<p>${pct}% (${q} ${unitName(k)} a ${fmt(pq)}, total ${fmt(q*pq)}): `+[60,90,120,180].map(d=>`<button onclick="fwdCreate(${k},${q},${d})">${d} dias</button>`).join(' ')+'</p>'}
  }
  h+='<p><button onclick="coop()">↩ Voltar</button></p>';win('Contrato a termo',h);
 }
@@ -11470,7 +11494,7 @@ if(t.s!=2||t.dead)return;
 if(t.w<=0)t.w=0;
 if(t.form>0){t.form--;if(cal(S.d).day===1){const fc=Math.round(CR[t.k][2]*(PM[t.k]||.4)*.2/12*DF().c);if(fc>0)pay(fc,{cat:'manutencao',desc:'Formação de '+CR[t.k][1]+' (pomar/lavoura jovem)',plot:i,crop:t.k});}if(t.form===0)gh(t,'🌳 '+CR[t.k][1]+' formado(a): começa o 1º ciclo produtivo');}
 else if(!t.dead&&t.w>0)t.g+=(s==3&&WARM.includes(t.k)&&!PER.includes(t.k)?.25:s==3&&Number(t.k)===3?.35:1)*(1-(t.pe?Math.min(.9,(t.pl||0)*.9):0))/CR[t.k][3];
-if(t.pe&&!t.dead){t.pl=Math.min(1.2,(t.pl||0)+.045*(1+(t.rep||0)*.25+(t.cyc||0)*.04+nsm(t,i)*.04)*rotationPestFactor(t)*(t.pe==2&&S.rain>0?1.4:1)*bioSlow(t,i));const nm=pestName(t,i);
+if(t.pe&&!t.dead){const pl0=t.pl||0;t.pl=Math.min(1.2,(t.pl||0)+pestGrow(t,i));pestHurt(t,pl0);const nm=pestName(t,i);
 if(t.pl>=.25&&!t.nf){t.nf=1;note('🟡 Atenção: '+(t.pe==1?'insetos':'doença')+' ('+nm+') na gleba '+(x+1)+'·'+(y+1),i);gh(t,'🟡 '+nm+' confirmado(a)')}
 if(t.pl>=.6&&!t.nf2){t.nf2=1;note('🔴 Limite de ação! Aplique defesa na gleba '+(x+1)+'·'+(y+1),i);autoPause('⏸️ Jogo pausado: praga no limite de ação na gleba '+(x+1)+'·'+(y+1)+'. Aplique a defesa e retome.')}
 if(t.pl>=1&&++t.pz>5)kill(t,i,(t.pe==1?'Ataque de insetos':'Doença')+' ('+nm+') sem controle');
@@ -11684,7 +11708,7 @@ if(S.ext!==0&&(m===11||m===0||m===1)&&R()<.018*DF().cl){let affected=0;T.forEach
 // Risco de jogo concentrado na primavera, com ocorrências raras e S.ext/dificuldade respeitados.
 const tornadoP=[.00008,.00008,.00010,.00010,.00008,.00006,.00006,.00010,.00022,.00048,.00062,.00028][m];if(S.ext!==0&&R()<tornadoP*DF().cl)triggerTornado();
 if(S.ext!==0&&R()<.00008*DF().cl){const live=T.filter(t=>t&&t.s===2&&!t.dead);if(live.length){const t=live[R()*live.length|0];t.fr=Math.min(.4,(t.fr||0)+.2);insuranceRecordEvent(T.indexOf(t),'vendaval',.2,'Vendaval');gh(t,'🌀 Vendaval: produtividade reduzida');note('🌀 Vendaval atingiu algumas lavouras.');}}
-if(R()<(S.dc>S.d?.012:.025)*DF().pg){const c=[];T.forEach((t,i)=>{if(!t)return;if(t.s==2&&!t.dead&&!t.pe)for(let q=0;q<Math.max(1,Math.round((1+(t.rep||0)*2+Math.min(6,t.cyc||0)+((nsm(t,i)*.5)|0))*rotationPestFactor(t)));q++)c.push(t)});if(c.length){const t=c[R()*c.length|0],i=T.indexOf(t);let f=0;nb(i%N,i/N|0,1,u=>{if(u.z==1)f=1});if(!(f&&R()<.6)&&!bioBlocks(t,i)){t.pe=S.rain>0||R()<.4?2:1;t.pl=.05;t.pz=0;t.nf=0;t.nf2=0;gh(t,'❓ Foco inicial de '+(t.pe==1?'praga':'doença'));note('❓ Foco suspeito na gleba '+(i%N+1)+'·'+((i/N|0)+1)+(t.rep?' (monocultura aumenta o risco)':'')+': toque na gleba para confirmar',i)}}}
+T.forEach((t,i)=>{if(!t||t.s!=2||t.dead||t.pe)return;if(R()<pestDaily(t,i)){let f=0;nb(i%N,i/N|0,1,u=>{if(u.z==1)f=1});if(!(f&&R()<.6)&&!bioBlocks(t,i)){t.pe=S.rain>0||R()<.4?2:1;t.pl=.05;t.pz=0;t.nf=0;t.nf2=0;gh(t,'❓ Foco inicial de '+(t.pe==1?'praga':'doença'));note('❓ Foco suspeito na gleba '+(i%N+1)+'·'+((i/N|0)+1)+(t.rep||nsm(t,i)>2?' (monocultura aumenta o risco)':'')+': toque na gleba para confirmar',i)}}});
 if(dd==0){S.Pp=S.P.slice();const zmV=mktGauss(),zsV=[mktGauss(),mktGauss(),mktGauss(),mktGauss()];S.P=S.P.map((p,k)=>Math.max(.55,Math.min(1.85,mktStep(k,p,zmV,zsV)*(typeof newsShock==='function'?newsShock(k):1))));S.dn=(Array.isArray(S.dn)?S.dn:Array(NT).fill(0)).map(v=>Math.max(-.06,Math.min(.06,(Number(v)||0)*.6+(R()-.5)*.06)));
 if(typeof newsMonthly==='function')newsMonthly();else{let b=0;S.P.forEach((p,k)=>{if(Math.abs(p-S.Pp[k])>Math.abs(S.P[b]-S.Pp[b]))b=k});note(`📰 ${CR[b][1]} em ${S.P[b]>S.Pp[b]?'alta':'queda'}!`);}
 mo2();if(!evc&&!wo)evGen();const custosFixos=(cl()?300:0)+800+60*T.filter(isFarmPlot).length+(T.some(t=>t.s==11)?1500:0)+agroFixedCost()+IM.reduce((a,x)=>a+(S.o[x[0]]?x[3]*.005:0),0);pay(custosFixos,{cat:'custo_fixo',desc:'Custos fixos mensais ('+MES[cc.m]+')'});agroMonthly();
@@ -12275,7 +12299,7 @@ function custoPay(c,m){
 }
 function custoReceive(amount,m){if(m&&m.cat==='reembolso'&&m.plot!=null&&T[Number(m.plot)])custoAdd(Number(m.plot),/seguro/i.test(String(m.desc||''))?'seg':'out',-(Number(amount)||0),m.desc)}
 /* produção esperada: a mesma fórmula da colheita, com a lavoura como está hoje */
-function colheitaPrev(t,cropKey){return CR[cropKey][4]*10*(.5+.5*t.n)*(1-Math.min(.5,t.st*.04))*(t.og==2?.85:t.og==1?.75:1)*(1-Math.min(.4,t.wd*.5))*(1-(t.fr||0))*(1-(t.tz||0))*(1+(Math.max(0,Math.min(1,Number(t.rb)||0))*.05)-Math.min(.18,(t.rep||0)*.06))*(PER.includes(cropKey)?dmul(cropKey,(t.cyc||0)+1):1)*(S.dp>S.d?1.1:1)*(t.rc?1.06:1)*(1+(typeof atBonus==='function'?atBonus(t):0))*(Number(t.sowF)||1)}
+function colheitaPrev(t,cropKey){return CR[cropKey][4]*10*(.5+.5*t.n)*(1-Math.min(.5,t.st*.04))*(t.og==2?.85:t.og==1?.75:1)*(1-Math.min(.4,t.wd*.5))*(1-(t.fr||0))*(1-(t.tz||0))*(1+(Math.max(0,Math.min(1,Number(t.rb)||0))*.05)-monoLoss(cropKey,t.rep))*(1-pestLoss(t))*(PER.includes(cropKey)?dmul(cropKey,(t.cyc||0)+1):1)*(S.dp>S.d?1.1:1)*(t.rc?1.06:1)*(1+(typeof atBonus==='function'?atBonus(t):0))*(Number(t.sowF)||1)}
 /* custo da colheita ainda não paga: o serviço de colheita + a mão de obra proporcional à produção (como na colheita) */
 function colheitaCustoPrev(t,k,y){const a=svc('harv')*(S.dr>S.d?.85:1)*DF().c,hb=Number.isFinite(Number(t.harvCost))?Number(t.harvCost):(PER.includes(k)?CR[k][2]*(HS[k]||0):0),ratio=Math.min(1.2,y/Math.max(1,CR[k][4]*10));return a+Math.round(hb*(.4+.6*ratio)*DF().c)}
 /* ---------- janela 💸 Custos ---------- */
@@ -12731,11 +12755,11 @@ h+=`<p>${c[0]} <b>${c[1]}</b>${t.dead?' · 💀 PERDIDA':''}<br>📅 Janela ZARC
 if(t.dead)h+=`<p>💀 Perdida em <b>${fdate(t.dd||S.d)}</b><br><b>Causa:</b> ${t.dc||'não identificada'}</p>`;
 else{const p=soilProps(t);h+=`<p>Estágio: <b>${ST[si]}</b> (${Math.round(gg*100)}%)${B(gg,'#5fb04a')}</p><p>💧 Água disponível ${Math.round(t.w*100)}% · ${(t.w*p.cad).toFixed(1)} mm/${p.cad} mm (θ ${soilWaterTheta(t).toFixed(3)} m³/m³)${B(t.w,'#3a9ae0')}${t.w<SOIL_READILY_AVAILABLE_FRACTION?'<b>⚠️ Estresse hídrico</b><br>':''}${t.st?'Estresse hídrico acumulado: '+Math.round(t.st)+' dias (−'+Math.min(50,Math.round(t.st*4))+'% produção)':''}</p><p>Sanidade: ${['🟢 OK','🟡 Atenção','🔴 Crítico: limite para agir'][v]}</p>`;
 h+=`<p>🌾 Ervas daninhas ${Math.round((t.wd||0)*100)}%${B(t.wd||0,'#8a9a3a')}${t.lm!=null?'Última molécula: '+HM[t.lm][0]+' · resistência da fazenda: '+(((S.hr||[])[t.lm]||0)*100).toFixed(3)+'%':'Nenhum herbicida usado aqui'}${t.job>0?' · 🧑‍🌾 capina em andamento ('+t.job+' dias)':''}</p>`;
-if(t.pe){const nm=pestName(t,i);h+=`<p>${t.pe==1?'🐛 INSETOS':'🍄 DOENÇA'}: <b>${nm}</b> <small>(${PEST_GROUPS[pestGroup(t,i)]})</small> · infestação ${Math.round((t.pl||0)*100)}%${B(t.pl||0,(t.pl||0)<.25?'#e8c030':'#d33')}Sem controle, a gleba é perdida em ~${Math.ceil((1-Math.min(1,t.pl||0))/.045)+5} dias. ${t.nf?'Indicado: '+pestRecommend(t,i):'Aguarde a confirmação (infestação ≥ 25%) para identificar o alvo, ou aplique um produto de amplo espectro.'}</p>`}
+if(t.pe){const nm=pestName(t,i);h+=`<p>${t.pe==1?'🐛 INSETOS':'🍄 DOENÇA'}: <b>${nm}</b> <small>(${PEST_GROUPS[pestGroup(t,i)]})</small> · infestação ${Math.round((t.pl||0)*100)}%${B(t.pl||0,(t.pl||0)<.25?'#e8c030':'#d33')}Sem controle, a gleba é perdida em ~${pestDaysLeft(t,i)} dias. ${t.nf?'Indicado: '+pestRecommend(t,i):'Aguarde a confirmação (infestação ≥ 25%) para identificar o alvo, ou aplique um produto de amplo espectro.'}</p>`}
 if(t.s==2&&!t.dead&&t.form>0)h+=`<p>🌱 <b>Em formação</b>: faltam ~${t.form} dias para o 1º ciclo produtivo. Sem colheita até lá; custo mensal de formação.</p>`;
 if(PER.includes(t.k)){const n=(t.cyc||0)+1,m=dmul(t.k,n);h+=`<p>♻️ Ciclo consecutivo nº <b>${n}</b> · produtividade esperada <b>${Math.round(m*100)}%</b>${m<1?'<br>🔴 <b>EM DECLÍNIO</b>: redução de '+Math.round((1-m)*100)+'% na produtividade. Faça rotação: plante outra cultura nesta gleba.':'<br><small>O declínio começa no ciclo '+DECS[t.k]+' seguido na mesma gleba.</small>'}${(t.cyc||0)>=3?'<br>🧪 Solo esgotado por ciclos consecutivos: exige adubação pesada.':''}</p>`}
 const sm2=nsm(t,i);if(sm2>0)tp.push('⚠️ '+sm2+' gleba(s) vizinha(s) com a mesma cultura: mais pragas e doenças');
-if(t.rep>0)tp.push('⚠️ Monocultura ('+(t.rep+1)+'ª safra seguida de '+c[1]+'): mais pragas e doenças e menos produtividade. Faça rotação.');if(Array.isArray(t.cropHistory)&&t.cropHistory.length)tp.push('🔁 Histórico de rotação: '+t.cropHistory.slice(-3).map(h=>CR[h.k][1]).join(' → '));
+if(t.rep>0)tp.push('⚠️ Monocultura ('+(t.rep+1)+'ª safra seguida de '+c[1]+'): mais pragas e doenças e −'+Math.round(monoLoss(t.k,t.rep)*100)+'% de produção. Faça rotação.');if(pestLoss(t)>=.01)tp.push('🐛 A praga já tirou '+Math.round(pestLoss(t)*100)+'% da produção desta safra. Trate mais cedo.');if(Array.isArray(t.cropHistory)&&t.cropHistory.length)tp.push('🔁 Histórico de rotação: '+t.cropHistory.slice(-3).map(h=>CR[h.k][1]).join(' → '));
 if(t.w<.6){const p=soilProps(t);tp.push('💧 Água disponível: '+(t.w*p.cad).toFixed(1)+' mm de '+p.cad+' mm; acompanhe a reposição')}if(t.g>=1)tp.push('✅ Pronto para colher');
 tp.push(wc?'⛲ Irrigação automática: '+IRN[wc]+' · '+(waterSource==='surface'?(S.sw<SURFACE_WATER_MIN?'⏸️ Captação suspensa: vazão do rio/lago abaixo do mínimo (outorga)':'💧 Fonte: Lago/Rio (renovável) · '+Math.round(S.sw*100)+'%'):'🕳️ Fonte: Poço (lençol '+Math.round(S.aq*100)+'%)'):'🚿 Sem irrigação automática: depende de chuva ou de regar à mão');
 tp.push(S.dro>0?'🔥 Seca em curso (~'+S.dro+' dias)':S.fc&&S.fc.t=='d'?'☀️ Seca prevista em '+S.fc.n+' dias':'☔ Sem seca agora · clima '+EN[S.en]);tp.push('💡 '+CTP[t.k]);
@@ -12874,11 +12898,11 @@ else if(tool=='harv'){if(t.s!=2)return;if(t.dead){
  gh(t,'🧹 Restos da lavoura removidos');
  t.s=1;t.dead=0;t.dc='';t.pe=0;t.pl=0;t.g=0;
  return toast('🥀 Restos removidos');
-} const cropGrowth=Number(t.g),cropKey=Number(t.k);if(!Number.isFinite(cropGrowth)||cropGrowth<1-1e-7)return toast('⏳ A cultura ainda não está pronta para colher.');t.g=1;if(!Number.isInteger(cropKey)||cropKey<0||cropKey>=NC)return toast('⚠️ Cultura inválida no save.');const y=Math.round(colheitaPrev(t,cropKey));
+} const cropGrowth=Number(t.g),cropKey=Number(t.k);if(!Number.isFinite(cropGrowth)||cropGrowth<1-1e-7)return toast('⏳ A cultura ainda não está pronta para colher.');t.g=1;if(!Number.isInteger(cropKey)||cropKey<0||cropKey>=NC)return toast('⚠️ Cultura inválida no save.');const y=Math.round(colheitaPrev(t,cropKey)),pgL=pestLoss(t),yIns=Math.round(y/(1-pgL));/* o seguro não cobre praga */
 let yStore=y,ySpot=0;if(qtyKg(t.k,y)>livreCultura(t.k)){const per=Math.max(1e-9,qtyKg(t.k,1));yStore=Math.max(0,Math.min(y,Math.floor(livreCultura(t.k)/per)));ySpot=y-yStore;}
 const harvestPaid=go(0,'harv',{cat:'serviço',desc:'Colheita de '+CR[t.k][1],plot:i,crop:t.k});if(!harvestPaid)return;t.invest=(Number(t.invest)||0)+harvestPaid;{const hb=Number.isFinite(Number(t.harvCost))?Number(t.harvCost):(PER.includes(cropKey)?CR[cropKey][2]*(HS[cropKey]||0):0),ratio=Math.min(1.2,y/Math.max(1,CR[cropKey][4]*10)),hc=Math.round(hb*(.4+.6*ratio)*DF().c);if(hc>0){const hp=pay(hc,{cat:'serviço',desc:'Mão de obra e operações de colheita de '+CR[cropKey][1],plot:i,crop:cropKey});if(hp)t.invest=(Number(t.invest)||0)+hc;}}custoFecha(i);closeHarvestLinkedCusteio(i,Number(S.d),'a colheita efetiva em '+insurancePlotLabel(i));creditLogHarvestLoss(i,cropKey,y,t);// Liquidação acumulada no momento da colheita
 const harvestPolicy=(S.insurances||[]).find(p=>Number(p.plotIndex)===i&&Number(p.cropType)===Number(t.k)&&p.status==='active');
-if(harvestPolicy){const eventClaim=getInsuranceClaimAccumulated(harvestPolicy);const lowClaim=insuranceLowYieldCandidate(harvestPolicy,y);const claim=eventClaim||lowClaim;if(claim){claim.reason=claim.reason||'Produtividade abaixo da garantia';settleInsuranceClaim(harvestPolicy,claim,true,y);}}if(t.invest>0){S.kInvCost[t.k]=(Number(S.kInvCost[t.k])||0)+t.invest;S.kInvQty[t.k]=(Number(S.kInvQty[t.k])||0)+Math.max(0,y);t.invest=0;}if(yStore>0)stockAdd(Number(t.k),yStore,t.og==2,i);if(ySpot>0)harvestSpotSale(Number(t.k),ySpot,i,y);S.totalHarvested=(Number(S.totalHarvested)||0)+qtyKg(t.k,y);(S.hc=S.hc||{})[t.k]=1;fx(i,[7,12,14,15,19,20,21,22,23,24,26,27,28].includes(t.k)?'pick':'harv');gh(t,'🧺 Colheita: '+y+' '+unitName(t.k)+' ('+Math.round(y/10)+' '+unitName(t.k)+'/ha)');t.n=Math.max(.05,Math.min(1,t.n+CR[t.k][6]));if(PER.includes(cropKey)){const firstPerennialHarvest=(t.cyc||0)===0,previousCycleStart=Number(t.cycleStartDate??t.pd??S.d);expirePlotInsurance(i,'Ciclo perene concluído na colheita',previousCycleStart);t.g=0;t.st=0;t.fr=0;t.cycleStartDate=S.d;t.cropStartDate=Number(S.d);t.fertilized=0;t.fertilizedCropStartDate=null;t.perennialInsuranceWindow=1;t.insuranceDryDays=0;t.ve=1;t.cyc=(t.cyc||0)+1;if(t.cyc>=3){t.n=Math.max(.05,t.n-.08*Math.min(5,t.cyc-2));if(t.cyc==3)toast('🧪 3 ciclos seguidos: o solo está se esgotando, faça adubação pesada')}if(!firstPerennialHarvest){const upkeep=CR[t.k][2]*Math.max(.05,(PM[t.k]||.4)-(HS[t.k]||0));pay(upkeep,{cat:'manutencao',desc:'Manutenção de '+CR[t.k][1]+' (perene)',plot:i,crop:t.k});gh(t,'🧾 Manutenção da cultura perene: '+fmt(upkeep))}}else{expirePlotInsurance(i,'Colheita concluída');t.s=1;}toast(`+${y} ${unitName(t.k)} de ${CR[t.k][1]}`+(t.st>5?' (perda por seca)':''))}
+if(harvestPolicy){const eventClaim=getInsuranceClaimAccumulated(harvestPolicy);const lowClaim=insuranceLowYieldCandidate(harvestPolicy,yIns);const claim=eventClaim||lowClaim;if(claim){claim.reason=claim.reason||'Produtividade abaixo da garantia';settleInsuranceClaim(harvestPolicy,claim,true,yIns);}}if(t.invest>0){S.kInvCost[t.k]=(Number(S.kInvCost[t.k])||0)+t.invest;S.kInvQty[t.k]=(Number(S.kInvQty[t.k])||0)+Math.max(0,y);t.invest=0;}if(yStore>0)stockAdd(Number(t.k),yStore,t.og==2,i);if(ySpot>0)harvestSpotSale(Number(t.k),ySpot,i,y);S.totalHarvested=(Number(S.totalHarvested)||0)+qtyKg(t.k,y);(S.hc=S.hc||{})[t.k]=1;fx(i,[7,12,14,15,19,20,21,22,23,24,26,27,28].includes(t.k)?'pick':'harv');gh(t,'🧺 Colheita: '+y+' '+unitName(t.k)+' ('+Math.round(y/10)+' '+unitName(t.k)+'/ha)');t.n=Math.max(.05,Math.min(1,t.n+CR[t.k][6]));if(PER.includes(cropKey)){const firstPerennialHarvest=(t.cyc||0)===0,previousCycleStart=Number(t.cycleStartDate??t.pd??S.d);expirePlotInsurance(i,'Ciclo perene concluído na colheita',previousCycleStart);t.g=0;t.st=0;t.fr=0;t.cycleStartDate=S.d;t.cropStartDate=Number(S.d);t.fertilized=0;t.fertilizedCropStartDate=null;t.perennialInsuranceWindow=1;t.insuranceDryDays=0;t.ve=1;t.cyc=(t.cyc||0)+1;if(t.cyc>=3){t.n=Math.max(.05,t.n-.08*Math.min(5,t.cyc-2));if(t.cyc==3)toast('🧪 3 ciclos seguidos: o solo está se esgotando, faça adubação pesada')}if(!firstPerennialHarvest){const upkeep=CR[t.k][2]*Math.max(.05,(PM[t.k]||.4)-(HS[t.k]||0));pay(upkeep,{cat:'manutencao',desc:'Manutenção de '+CR[t.k][1]+' (perene)',plot:i,crop:t.k});gh(t,'🧾 Manutenção da cultura perene: '+fmt(upkeep))}}else{expirePlotInsurance(i,'Colheita concluída');t.s=1;}toast(`+${y} ${unitName(t.k)} de ${CR[t.k][1]}`+(t.st>5?' (perda por seca)':'')+(pgL>=.02?' (praga tirou '+Math.round(pgL*100)+'%)':''))}
 else if(tool=='build'){const b=BL[bl];
 if(b[3]===10){if(t.s===10)return toast('💧 Poço já existe aqui: use o botão Irrigação para melhorar o sistema');const harvestedPerennial=t.s===2&&!!t.ve&&PER.includes(t.k);if(t.s>1&&!harvestedPerennial)return toast('Gleba ocupada');const d=Math.round(30+(1-t.gw)*110),c=d*450+50000;if(S.m<c)return toast('💸 Precisa de '+fmt(c)+' (poço)');if(!pay(c,{cat:'infraestrutura',desc:'Perfuração de poço',plot:i}))return;t.s=10;t.ir=0;t.pumpOn=true;t.assetCost=c;t.assetDay=Number(S.d)||0;t.irrigationInvested=0;fx(i,'build');if(R()<.05+.25*(1-t.gw)){t.dry=1;gh(t,'🕳️ Furo seco aos '+d+' m');ov=0;toast(`🕳️ Furo seco aos ${d} m! Perdeu ${fmt(c)} · Mapa normal restaurado`)}else{t.dry=0;gh(t,'💧 Poço de '+d+' m perfurado');ov=0;toast('💧 Poço de '+d+' m perfurado. Use 💧 Irrigação para instalar o gotejamento: '+fmt(c)+' · Mapa normal restaurado')}}
 else if(b[3]===12){if(t.s!==10)return toast('💧 Toque num poço existente para instalar a irrigação');if(t.dry)return toast('🕳️ Furo seco: não há como irrigar');const L=t.ir||0;if(L>=4)return toast('Irrigação já está no nível máximo');const nextL=L+1;if(nextL>irMax()){const reqs=['','','colher 3 culturas diferentes','cooperativa nível 3 (Cooperativa)','patrimônio de R$ 20 milhões'];return toast('🔒 Bloqueado: '+reqs[nextL])}const r=IRR[nextL],tiles=[],gx=i%N,gy=(i/N)|0;for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){const nx=gx+dx,ny=gy+dy;if(nx>=0&&ny>=0&&nx<N&&ny<N)tiles.push(ny*N+nx)}irrPreview={tileIdx:i,currentLevel:L,targetLevel:nextL,cost:IRC[nextL],tiles,affordable:S.m>=IRC[nextL],btnCheck:null,btnX:null};}
@@ -22094,10 +22118,10 @@ const IRRIG = (() => {
       <h4>Irrigação fixa</h4>
       ${ol(['<b>Poço</b> (Construir): R$ 50 mil + R$ 450 por metro perfurado, com risco de furo seco.', 'Depois instale o sistema sobre o poço: <b>Gotejamento</b> (R$ 150 mil, raio 1), <b>Aspersor</b> (R$ 300 mil, raio 2), <b>Canhão</b> (R$ 625 mil, raio 3) ou <b>Pivô central</b> (R$ 1,125 mi, raio 4). O raio é o número de glebas ao redor atendidas.', '<b>Irrigação automática:</b> o sistema <b>liga sozinho quando a umidade da gleba cai a 55%</b> e <b>desliga ao chegar a 80%</b>, para poupar o lençol freático (e o seu caixa). Em qualquer sistema, toque no poço (sem ferramenta) e use o botão <b>Ligar/Desligar irrigação automática</b>. Não irriga em dia de chuva, com poço seco ou com o lençol abaixo de 20%.'])}
       ${note('Se o <b>lençol freático</b> global cair abaixo de 20%, os poços param de bombear. Lagos e rios próximos são priorizados como fonte renovável.')}`],
-    ['solo', 'Fertilidade e rotação', `${ul(['A fertilidade <b>cai a cada colheita</b>. Recupere com <b>adubação química</b> (+50% a +70%, rápida) ou <b>composto orgânico</b> (+25% a +35% em 40 dias).', 'Adubo químico é proibido em gleba orgânica certificada.', '<b>Rotação:</b> alterne culturas. Soja, feijão e alfafa <b>fixam nitrogênio</b> e deixam o solo melhor para a seguinte (ex.: soja depois do milho).', '<b>Monocultura</b> (repetir a mesma cultura na gleba) derruba a produção e aumenta as pragas em até 60%.'])}`],
+    ['solo', 'Fertilidade e rotação', `${ul(['A fertilidade <b>cai a cada colheita</b>. Recupere com <b>adubação química</b> (+50% a +70%, rápida) ou <b>composto orgânico</b> (+25% a +35% em 40 dias).', 'Adubo químico é proibido em gleba orgânica certificada.', '<b>Rotação:</b> alterne culturas. Soja, feijão e alfafa <b>fixam nitrogênio</b> e deixam o solo melhor para a seguinte (ex.: soja depois do milho).', '<b>Monocultura</b> (repetir a mesma cultura na gleba) derruba a produção: −6% por safra repetida (até −18%). Em <b>batata, tomate, pimentão, melancia e morango</b> são −10% por safra, até −50%.', '<b>Vizinhas iguais:</b> cada gleba tem a própria chance de pegar praga, e ela sobe com a repetição e com vizinhas da mesma cultura. Uma fazenda inteira de uma cultura só pode ter até 6 vezes mais focos.'])}`],
     ['pragas', 'Pragas, doenças e daninhas', `<p>Cada cultura tem suas pragas (insetos) e doenças (fungos e bactérias). Elas aparecem com umidade, calor, monocultura e vizinhança infestada. As <b>ervas daninhas</b> competem com a lavoura por água e luz.</p>
       ${shot('lupa', 'Tocando na gleba: "INSETOS: lagarta-do-cartucho, infestação 70%" e os produtos indicados', null, null, true)}
-      ${ol(['<b>25% de infestação:</b> a praga é confirmada e os detalhes da gleba passam a mostrar o alvo e os produtos indicados.', '<b>60%:</b> limite de ação. A placa ⚠️ pisca e o jogo pausa. Sem controle, a lavoura é perdida em cerca de 12 dias.', 'Aplique o produto certo em <b>Cuidados → Defensivos</b> (químico) ou <b>Biológicos</b>.'])}
+      ${ol(['<b>25% de infestação:</b> a praga é confirmada e os detalhes da gleba passam a mostrar o alvo e os produtos indicados.', '<b>60%:</b> limite de ação. A placa ⚠️ pisca e o jogo pausa. Sem controle, a lavoura é perdida em poucos dias (menos ainda na monocultura).', '<b>Tratar tarde custa produção:</b> a partir dos 25% a praga começa a tirar parte da colheita, e depois dos 60% tira bem mais. O seguro não cobre.', 'Aplique o produto certo em <b>Cuidados → Defensivos</b> (químico) ou <b>Biológicos</b>.'])}
       ${ul(['<b>Moléculas:</b> cada produto funciona melhor num grupo de alvo (lagarta, sugador, ferrugem, fungo foliar...). Use o que os detalhes da gleba indicam. Alterne produtos para não criar <b>resistência</b>.', '<b>Biológicos:</b> inimigos naturais e microbianos. Sem praga, fazem liberação preventiva (protegem de 25 a 45 dias). Mantêm o selo orgânico.', '<b>Herbicidas:</b> toda cultura tem pelo menos um herbicida seletivo (registrado para ela). A tela mostra primeiro os <b>seletivos para a cultura</b> e deixa os que queimam num bloco separado. Exemplos: <b>2,4-D</b> e <b>metsulfurom</b> em cereais (milho, trigo, arroz, cevada, aveia, sorgo); <b>bentazona</b>, <b>imazetapir</b> e <b>cletodim</b> no feijão; <b>linurom</b> na cenoura e na batata; <b>metribuzim</b> no tomate e na batata; <b>oxifluorfem</b> e <b>trifluralina</b> na cebola; <b>cletodim</b> (graminicida, só mata capins) nas hortaliças e frutas de folha larga; <b>glifosato</b> e <b>glufosinato</b> em soja, milho e algodão transgênicos e em jato dirigido na entrelinha das perenes (café, laranja, uva, banana, maracujá, abacate). Em área sem lavoura qualquer herbicida pode ser usado.', '<b>Capina manual</b> não machuca a lavoura e é a única opção em orgânico.'])}
       ${warn('Aplicar o defensivo com a lavoura quase morta não adianta. Aja ao primeiro aviso, e mantenha uns R$ 5 mil de reserva só para isso.')}`],
     ['organico', 'Modo orgânico', `${ul(['Converter uma gleba custa R$ 8.000 e leva <b>12 meses sem nenhum químico</b>. Durante a conversão a produtividade cai 25% e não há ágio.', 'Depois de certificada (selo 🏅): produtividade normal e preço <b>35% maior</b> no mercado orgânico (a demanda mensal é limitada).', 'Qualquer agrotóxico em gleba orgânica <b>quebra a certificação</b> e contamina as vizinhas por deriva.', 'Use capina e biológicos.'])}`],
@@ -22130,7 +22154,7 @@ const IRRIG = (() => {
     ['vender', 'Como vender', `${shot('mercado', 'Mercado: gráfico do ano, tendência, estoque e preço mínimo para não ter prejuízo', null, null, true)}
       ${ol(['Abra <b>Mercado</b> e escolha a aba (Agrícolas, Pecuários ou Agroindústria) e depois a cultura.', 'Leia o <b>gráfico</b>: o fundo mostra as estações, a linha azul é o preço, a laranja a média de 3 meses e a verde o orgânico. O ponto vermelho marca o mês de colheita (preço baixo) e o círculo vazio é a projeção.', 'Veja a <b>tendência</b> e o <b>"preço mínimo para não ter prejuízo"</b> (custo médio registrado do seu estoque).', 'Escolha 25%, 50%, 75% ou Tudo e toque em <b>Vender</b>. Se existir mais de um canal (regional, cooperativa, orgânico), escolha o melhor.'])}
       ${tip('A <b>previsão de preço é só uma ideia</b>: ela pode errar. Em vez de tentar acertar o pico, venda por partes e olhe o piso e o custo.')}`],
-    ['preco', 'Por que o preço sobe e desce', `${ul(['<b>Sazonalidade:</b> na colheita há muita oferta e o preço cai; na entressafra sobe.', '<b>Volatilidade:</b> cada cultura tem uma oscilação aleatória mensal.', '<b>Saturação:</b> vender muito de uma vez derruba o preço durante a própria venda, e a região absorve poucas toneladas de hortaliças. Venda aos poucos ou por mais de um canal.', '<b>Preço mínimo (PGPM):</b> o governo garante um piso para os grãos. Abaixo dele o preço não cai.', '<b>Estoque (FIFO):</b> a venda sempre usa primeiro o lote mais antigo.', '<b>Eventos:</b> exportação, leilões de máquina, PNAE (merenda escolar), alta do diesel e feira agropecuária aparecem como janelas com escolhas.'])}`],
+    ['preco', 'Por que o preço sobe e desce', `${ul(['<b>Sazonalidade:</b> na colheita há muita oferta e o preço cai; na entressafra sobe.', '<b>Volatilidade:</b> cada cultura tem uma oscilação aleatória mensal.', '<b>Saturação:</b> vender muito de uma vez derruba o preço durante a própria venda, e a região absorve poucas toneladas de hortaliças. Venda aos poucos. Dividir entre mercado, cooperativa e contratos ajuda, mas o que você vende num canal também baixa parte do preço nos outros.', '<b>Preço mínimo (PGPM):</b> o governo garante um piso para os grãos. Abaixo dele o preço não cai.', '<b>Estoque (FIFO):</b> a venda sempre usa primeiro o lote mais antigo.', '<b>Eventos:</b> exportação, leilões de máquina, PNAE (merenda escolar), alta do diesel e feira agropecuária aparecem como janelas com escolhas.'])}`],
     ['custos', 'Custos fixos e impostos', `${ul(['<b>Custos fixos mensais:</b> cerca de R$ 800 + R$ 60 por gleba + manutenção de máquinas e prédios.', '<b>Imposto anual</b> em janeiro: cerca de R$ 250 por gleba.', '<b>Máquinas:</b> valem 80% no primeiro ano e perdem 10 pontos percentuais por ano, até 30%. Só compensam em área grande; no começo, contrate o serviço.', 'O <b>Painel da fazenda</b> (toque no seu dinheiro) mostra o balanço: caixa, terra, máquinas, estoques e dívidas.'])}`],
     ['capital', 'Capital de giro: o que mais quebra jogador', `<p><b>Capital de giro</b> é o dinheiro de caixa que você precisa manter para pagar o dia a dia entre uma venda e a próxima: defensivos, colheita, ração, custos fixos e parcelas. O jogo calcula uma <b>reserva sugerida</b> (cerca de R$ 12 mil + R$ 6 mil por gleba cultivável) e avisa no momento de comprar terra ou construir.</p>
       ${ul(['Se o caixa chegar a zero, as despesas pendentes viram <b>contas a pagar</b> (com multa e juros).', 'Parcela do banco em atraso gera multa, juros de mora e queda do <b>escore de crédito</b>. Com atraso longo, o banco <b>executa</b> (vende) seu estoque.'])}`],
@@ -22143,7 +22167,7 @@ const IRRIG = (() => {
         ['Crédito de Investimento', 'Máquinas e construções', 'até R$ 500 mil, 12,5% a.a.; exige vendas de R$ 600 mil nos últimos 12 meses']])}
       ${ul(['<b>Carência:</b> período em que você paga só os juros.', '<b>Escore de crédito (0–100):</b> sobe quando você paga em dia e cai com atraso; abaixo de 50 os juros aumentam e abaixo de 40 o crédito é bloqueado.', '<b>Capacidade de pagamento:</b> o limite depende de quanto você já paga de dívida por ano.', 'Pagamento antecipado: Banco → Meus Contratos.'])}`],
     ['seguro', 'Seguro agrícola', `${ul(['Cobre perda de produtividade por <b>geada, calor extremo, vendaval/tornado, enchente e seca qualificada</b>. <b>Não cobre</b> pragas, doenças, ervas daninhas ou falha de manejo.', 'O <b>prêmio</b> é pago na contratação; há <b>subvenção</b> do governo para fazendas pequenas. A indenização cai na colheita.', '<b>Carência</b> de cerca de 10 dias antes da cobertura valer.', 'Seca só é indenizada com 15+ dias de solo abaixo de 30% da água, sem irrigação nem rega nos últimos 5 dias.', 'Plantar fora do ZARC tira o direito ao seguro daquela cultura.'])}`],
-    ['coop', 'Cooperativa e contratos a termo', `${ul(['<b>Cooperativa:</b> cota de R$ 5 mil (devolvida se sair) + R$ 300 por mês. Dá descontos em insumos, serviços e máquinas, preço melhor na venda e juros menores. Os 5 níveis crescem com o volume entregue e liberam a feira regional (nível 2), o PNAE (3), a agroindústria (4) e a exportação (5).', '<b>Contrato a termo:</b> você trava hoje o preço de uma entrega futura (60 a 180 dias, 25%, 50% ou 100% da capacidade). Protege de queda, mas se o preço subir você perde a diferença. <b>Se faltar produto no vencimento, a multa é de 15%.</b> Só contrate o que tem certeza de entregar.'])}`]
+    ['coop', 'Cooperativa e contratos a termo', `${ul(['<b>Cooperativa:</b> cota de R$ 5 mil (devolvida se sair) + R$ 300 por mês. Dá descontos em insumos, serviços e máquinas, preço melhor na venda e juros menores. Os 5 níveis crescem com o volume entregue e liberam a feira regional (nível 2), o PNAE (3), a agroindústria (4) e a exportação (5).', '<b>Contrato a termo:</b> você trava hoje o preço de uma entrega futura (60 a 180 dias, 25%, 50% ou 100% do limite). Em hortaliças e frutas o limite é o que o mercado absorve, e quanto maior o volume, menor o preço combinado. Protege de queda, mas se o preço subir você perde a diferença. <b>Se faltar produto no vencimento, a multa é de 15%.</b> Só contrate o que tem certeza de entregar.'])}`]
   ]);
 
   /* ============ 6. CLIMA E RISCOS ============ */
@@ -23661,7 +23685,7 @@ const RB_COR = {
   function avalia(k, i, x) {
     x = x || {}; const t = x.t || T[i], d0 = x.d0 || S.d, c = CR[k], per = PER.includes(k), pot = c[4] * 10, esp = d0 - S.d;
     const rot = rotationProfile(t, k), mono = rot.sameCrop, rb = t.last != null && !mono ? (rot.differentFamily ? 1 : .5) : 0, rep = mono ? (t.rep || 0) + 1 : 0;
-    const fRot = 1 + rb * .05 - Math.min(.18, rep * .06), leg = rot.legumePredecessor && !isLegumeCrop(k);
+    const fRot = 1 + rb * .05 - monoLoss(k, rep), leg = rot.legumePredecessor && !isLegumeCrop(k);
     let n0 = Math.min(1, t.n + (leg ? .04 : 0) + Math.min(t.nr || 0, .004 * c[3]));
     const form = FORM_DAYS[k] || 0, dP = d0 + form, dc = fimCiclo(k, 0, dP), dias = dc - d0, irr = irrigada(i);
     const rk = simula(k, { e: t.e | 0, so: Math.floor(t.soilType || 0), w: .6, st: 0, fr: 0, g: 0, d: dP, irr });
@@ -23672,8 +23696,9 @@ const RB_COR = {
     const f0 = (.5 + .5 * ad.n) * fx, y = pot * f0 * rk.med;
     if (t.og === 2) { const od = Math.min(1, 550 / Math.max(1, y)); p = p * (od * (S.PO[k] || 1.35) + (1 - od) * .9); }
     const sat = satura(k, y, x.outras);
-    const plant = op(plantSplit(k, t.og).plant, 'plant'), aC = arar ? op(0, 'plow') : 0, nl = Math.max(3, vivas().length + 1);
-    const trat = .025 * DF().pg * dias / nl * (1 + rep * .5), def = trat * op(1800, 'spray');
+    const plant = op(plantSplit(k, t.og).plant, 'plant'), aC = arar ? op(0, 'plow') : 0;
+    let viz = 0; nb(i % N, i / N | 0, 1, u => { if (u !== T[i] && u.s === 2 && !u.dead && Number(u.k) === k) viz++; });
+    const trat = PEST_DAILY * DF().pg * dias * pestRiskMult(rep, 0, viz, rotationPestFactor({ k, rep, cropHistory: t.cropHistory })), def = trat * (op(1800, 'spray') + .03 * y * p * sat);
     const entrada = plant + aC + ad.c, custo = entrada + def + colheitaC(k, t.s === 2 ? null : t, y), m = y * p * sat - custo;
     const ms = Math.min(9, dias / 30.4), sg = mktSigma(k) * Math.sqrt(ms);
     const ds = rk.fs.map((f, q) => { const yy = pot * f0 * f; return yy * p * sat * Math.exp(sg * ZS[q] - sg * sg / 2) - entrada - def - (f > 0 ? colheitaC(k, null, yy) : 0); }).sort((a, b) => a - b);
@@ -23703,10 +23728,10 @@ const RB_COR = {
   function diag(i, x) {
     const t = T[i], k = Number(t.k), pot = CR[k][4] * 10, g = cut(t.g), form = t.form || 0, d0 = S.d + form, dc = fimCiclo(k, g, d0);
     const rk = simT(k, t, i, Object.assign({ d: d0 }, x || {})), mato = matoFim(k, t.wd || 0, g, d0), n = Math.min(1, t.n + Math.min(t.nr || 0, (dc - S.d) * .004));
-    const rb = cut(t.rb), rep = t.rep || 0, rot = 1 + rb * .05 - Math.min(.18, rep * .06), ciclo = PER.includes(k) ? dmul(k, (t.cyc || 0) + 1) : 1;
+    const rb = cut(t.rb), rep = t.rep || 0, rot = 1 + rb * .05 - monoLoss(k, rep), ciclo = PER.includes(k) ? dmul(k, (t.cyc || 0) + 1) : 1;
     const bon = (S.dp > S.d ? 1.1 : 1) * (t.rc ? 1.06 : 1) * (1 + atBonus(t)), org = t.og === 2 ? .85 : t.og === 1 ? .75 : 1;
     const L = [['fert', 'Fertilidade do solo', .5 + .5 * n], ['agua', 'Falta de água', 1 - rk.agua], ['clima', 'Geada, calor e cheia', rk.med / Math.max(.01, 1 - rk.agua) * (1 - (t.tz || 0))],
-      ['mato', 'Plantas daninhas', 1 - Math.min(.4, mato * .5)], ['rot', 'Repetição da cultura', Math.min(1, rot)], ['epoca', 'Época de plantio', Number(t.sowF) || 1], ['ciclo', 'Pomar velho (ciclos seguidos)', ciclo], ['org', 'Manejo orgânico', org]];
+      ['mato', 'Plantas daninhas', 1 - Math.min(.4, mato * .5)], ['praga', 'Pragas e doenças', 1 - pestLoss(t)], ['rot', 'Repetição da cultura', Math.min(1, rot)], ['epoca', 'Época de plantio', Number(t.sowF) || 1], ['ciclo', 'Pomar velho (ciclos seguidos)', ciclo], ['org', 'Manejo orgânico', org]];
     const f = L.reduce((a, l) => a * Math.min(1, l[2]), 1) * Math.max(1, rot) * bon, p = precoEm(k, dc), y = pot * f;
     const sl = L.reduce((a, l) => a + (l[2] < .999 ? -Math.log(Math.max(.02, l[2])) : 0), 0), falta = Math.max(0, pot - Math.min(pot, y)) * p;
     const perdas = L.filter(l => l[2] < .985).map(l => ({ id: l[0], n: l[1], f: l[2], v: sl > 0 ? falta * -Math.log(Math.max(.02, l[2])) / sl : 0 })).sort((a, b) => b.v - a.v);
@@ -24075,7 +24100,7 @@ const RB_COR = {
   function porque(o) {
     const k = o.k, t = T[o.i], s = [];
     if (o.leg) s.push(`entra depois de ${min1(nome(t.last))}, leguminosa que deixou nitrogênio no solo (+4% de fertilidade)`); else if (o.rb === 1 && isLegumeCrop(k)) s.push(`leguminosa: fixa nitrogênio e devolve ~${p100(Math.max(0, CR[k][6]))} de fertilidade`); else if (o.rb > 0) s.push('quebra o ciclo de pragas da cultura anterior (+' + Math.round(o.rb * 5) + '% de produção)');
-    if (o.rep > 0) s.push(`mesmo repetindo a cultura (−${Math.min(18, o.rep * 6)}%), ainda é a melhor conta`);
+    if (o.rep > 0) s.push(`mesmo repetindo a cultura (−${Math.round(monoLoss(k, o.rep) * 100)}%), ainda é a melhor conta`);
     if (CR[k][6] < -.12) s.push(`extrai muito do solo (−${Math.round(-CR[k][6] * 100)}% de fertilidade por safra): planeje uma leguminosa em seguida`);
     const r = sf(k, cal(o.dc).m); s.push(`colheita em ${mesDe(o.dc)}, com preço ${r > 1.025 ? 'de entressafra, acima da média' : r < .975 ? 'de safra, abaixo da média' : 'perto da média do ano'}: ${preco(o.pBase)}`);
     if (o.sat < .9) s.push(`o mercado regional não absorve tudo: o preço médio cai ${p100(1 - o.sat)}, já descontado`);
@@ -24224,7 +24249,7 @@ ${A ? (A.no ? '<div class="at-n">📋 Já está no plano de trabalho.</div>' : `
   }
   function tPerdas() {
     const { D } = acoes(), so = {}; D.forEach(g => g.perdas.forEach(p => { so[p.n] = (so[p.n] || 0) + p.v; })); const O = Object.entries(so).sort((a, b) => b[1] - a[1]), pot = D.reduce((x, g) => x + g.base, 0), fa = D.reduce((x, g) => x + g.falta, 0), mx = O.length ? O[0][1] : 1;
-    const DIZ = { 'Fertilidade do solo': 'É a causa mais barata de resolver, e o que você põe no solo fica para a safra seguinte.', 'Falta de água': 'Em parte é clima. Rega na floração e, se a conta fechar, irrigação são as respostas.', 'Geada, calor e cheia': 'Isso não se evita, se administra: época de plantio, terreno alto para cultura sensível e seguro.', 'Plantas daninhas': 'O controle tem hora: antes de a cultura fechar a entrelinha.', 'Repetição da cultura': 'Repetir a cultura tira 6% por safra e aumenta o ataque de pragas. A saída é trocar de família no próximo plantio.', 'Época de plantio': 'Este ano já está dado. Na próxima, plante no começo da janela.' };
+    const DIZ = { 'Fertilidade do solo': 'É a causa mais barata de resolver, e o que você põe no solo fica para a safra seguinte.', 'Falta de água': 'Em parte é clima. Rega na floração e, se a conta fechar, irrigação são as respostas.', 'Geada, calor e cheia': 'Isso não se evita, se administra: época de plantio, terreno alto para cultura sensível e seguro.', 'Plantas daninhas': 'O controle tem hora: antes de a cultura fechar a entrelinha.', 'Repetição da cultura': 'Repetir a cultura tira 6% por safra (10% em batata, tomate, pimentão, melancia e morango) e aumenta o ataque de pragas. A saída é trocar de família no próximo plantio.', 'Pragas e doenças': 'Praga tratada depois do primeiro aviso já tirou produção. Aplique a defesa assim que o alvo for confirmado.', 'Época de plantio': 'Este ano já está dado. Na próxima, plante no começo da janela.' };
     return fala(P(D.length ? `As lavouras em pé devem entregar ${p100(1 - fa / Math.max(1, pot))} do potencial. Os ${rs(fa)} que faltam têm nome:` : 'Sem lavoura em pé não há o que medir.', O.length ? `O maior peso é <b>${min1(O[0][0])}</b>. ${DIZ[O[0][0]] || ''}` : ''))
       + `<div class="at-c">${O.map(([n, v]) => `<div style="display:flex;justify-content:space-between"><span>${n}</span><b>${rs(v)}</b></div><div class="at-ba"><i style="width:${Math.round(v / mx * 100)}%"></i></div>`).join('')}</div>`
       + D.sort((a, b) => b.falta - a.falta).slice(0, 12).map(g => `<div class="at-c"><h4>${ic(g.k)} Gleba ${lk(g.i)} · ${nome(g.k)}</h4><div class="at-num"><span>Previsto: <b>${dec(g.y / 10, g.y / 10 < 100 ? 1 : 0)} ${un(g.k)}/ha</b></span><span>Potencial: <b>${dec(g.pot / 10, g.pot / 10 < 100 ? 1 : 0)}</b></span><span>Colheita: <b>${fdate(g.dc)}</b></span></div><p>${g.perdas.length ? g.perdas.slice(0, 5).map(p => `${p.n}: −${p100(1 - p.f)} (${rs(p.v)})`).join('<br>') : 'Lavoura no potencial. Nada a corrigir.'}</p></div>`).join('')
@@ -24505,7 +24530,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
   const op = (k, t, d, f, dir = '', cl = '') => `<button type="button" class="zop ${cl}" onclick="${f}">${ic(k)}<span>${t}${d ? `<small>${d}</small>` : ''}</span><b>${dir}</b></button>`;
 
   /* ---------- o que cada gleba precisa ---------- */
-  const nomePraga = (t, i) => vis(pestName(t, i)), diasPraga = t => Math.ceil((1 - Math.min(1, t.pl || 0)) / .045) + 5;
+  const nomePraga = (t, i) => vis(pestName(t, i)), diasPraga = t => pestDaysLeft(t, T.indexOf(t));
   function sinal(t, i) {
     if (!t || !t.o) return null;
     if (t.s === 2 && t.z < 3) {
@@ -24521,7 +24546,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
       const n = CR[NC + t.sp] ? nomeK(NC + t.sp) : 'Criação';
       if (t.lv.sick > 0) return { g: 7, k: 'doente', tx: n + ': animais doentes', i, mal: 1 };
       if (t.lv.fed < 1) return { g: 7, k: 'prato', tx: n + ': falta ração', i, mal: 1 };
-      if (window.livPronto && livPronto(t)) return { g: 3, k: 'balanca', tx: n + ' pronto para vender', i };
+      if (window.livPronto && livPronto(t)) return { g: 3, k: 'confirmado', tx: n + ' pronto para vender', i };
     }
     return null;
   }
@@ -24572,14 +24597,14 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
   }
 
   /* ---------- agir numa gleba com as regras do jogo ---------- */
-  /* ---------- plantar com seguro (pedido em 27/12): só nas interfaces novas; a Atual não muda ---------- */
+  /* ---------- plantar com seguro (27/12 nas interfaces novas; 29/12 também na Atual) ---------- */
   let SEG = false; try { SEG = localStorage.getItem('ftPlantarSeguro') === '1'; } catch (e) {}
   const temSeguro = i => (S.insurances || []).some(p => Number(p.plotIndex) === i && p.status === 'active');
   function premio(k, i) { const j = i >= 0 ? i : T.findIndex((t, n) => t && t.o && t.z === 0 && (t.s === 0 || t.s === 1) && !temSeguro(n)); if (j < 0) return null; const q = getInsuranceQuote(j, k); return q.eligible ? q : null; }
   const _act0 = act;
   const _act = function (i) {
     const t = T[i], k = cr;
-    if (!novo() || !SEG || tool !== 'plant' || moveFrom !== null || insuranceSelectingPlot || custeioSelectingPlot || moderfrotaSelectingPlot || !t || t.s !== 1 || temSeguro(i)) return _act0.apply(this, arguments);
+    if (!SEG || tool !== 'plant' || moveFrom !== null || insuranceSelectingPlot || custeioSelectingPlot || moderfrotaSelectingPlot || !t || t.s !== 1 || temSeguro(i)) return _act0.apply(this, arguments);
     const q = getInsuranceQuote(i, k); if (!q.eligible) return _act0.apply(this, arguments);
     const tot2 = q.premium + precoGo(plantSplit(k, t.og).plant, 'plant');
     if (S.m < tot2) return toast('Falta dinheiro para plantar com seguro: precisa de ' + fmt(tot2) + '. Desmarque o seguro para plantar sem ele');
@@ -24587,6 +24612,15 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
     if (t.s !== 2 || Number(t.k) !== k || t.dead) return;
     const o = openInsuranceMenu, n = (S.insurances || []).length; try { window.openInsuranceMenu = () => {}; contractInsurance(i); } finally { window.openInsuranceMenu = o; }
     if (S.insurances.length > n) toast(CR[k][1] + ': plantio com seguro. Vale a partir de 10 dias');
+  };
+  /* interface Atual: a mesma caixa no alto da janela Plantar original */
+  const _pick0 = pick;
+  window.pick = pick = function (g) {
+    const r = _pick0.apply(this, arguments); if (novo() || g) return r;
+    const b = document.querySelector('#win .wb'); if (!b) return r;
+    const Q = CR.map((c, k) => k).filter(k => k < NC && CROP_UNLOCK_LEVEL[k] <= S.farmLevel + 1 && isPlantingAllowed(k)).map(k => premio(k, -1)).filter(Boolean), v = Q.map(q => q.premium), a = fmt(Math.min(...v)), z = fmt(Math.max(...v));
+    b.insertAdjacentHTML('afterbegin', `<label style="display:flex;gap:10px;align-items:center;min-height:44px;margin:0 0 8px;cursor:pointer"><input type="checkbox" id="plantarSeguro" style="width:22px;height:22px;flex:none;margin:0" ${SEG ? 'checked' : ''} onchange="IFC.seguroP(this.checked)"><span><b>Plantar com seguro</b><br><small>${Q.length ? `Mais ${a === z ? a : `${a} a ${z}`} por gleba, conforme a cultura. Cobre ${Math.round(Q[0].coverageLevel * 100)}% da colheita se o clima estragar. ` : 'Recebe se o clima estragar a lavoura. '}Só para culturas ✅ dentro da janela.</small></span></label>`);
+    return r;
   };
   function usa(i, tl, k) {
     if (wo) cw(); if (k != null) cr = k;
@@ -24826,7 +24860,8 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
   };
   const _cw = cw; window.cw = cw = function () { _cw.apply(this, arguments); SEL = -1; PAINEL = 0; pinta(); };
   /* fora do painel da gleba (que deixa o mapa à vista), tocar no mapa fecha o painel */
-  $i('win').addEventListener('click', e => { if (novo() && PAINEL && performance.now() - PAINEL > 450 && !e.target.closest('.ifr')) cw(); });
+  /* isConnected: trocar de aba redesenha o miolo e tira da tela o botão tocado; isso não é toque fora */
+  $i('win').addEventListener('click', e => { if (novo() && PAINEL && performance.now() - PAINEL > 450 && e.target.isConnected && !e.target.closest('.ifr')) cw(); });
   for (const f of [['livHub', 'pecuaria'], ['bk', 'banco'], ['imp', 'maquinas']]) { const o = window[f[0]]; if (typeof o === 'function') window[f[0]] = function () { TRI = f[1]; return o.apply(this, arguments); }; }
   const _hud = hud; window.hud = hud = function () { _hud.apply(this, arguments); try { pinta(); } catch (e) { console.warn('[INTERFACE]', e); } };
   const _sp2 = sp2; window.sp2 = sp2 = function () { _sp2.apply(this, arguments); if (S) pinta(); };
@@ -25044,7 +25079,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
           if (t.st) D.push(`Passou sede por ${Math.round(t.st)} dias e perdeu ${Math.min(50, Math.round(t.st * 4))}% da colheita.`);
           if ((t.fr || 0) > 0) D.push(`Um dano na lavoura tirou ${pc(t.fr)}% da colheita.`); if ((t.tz || 0) > 0) D.push(`O tornado tirou ${pc(t.tz)}% da colheita.`);
           if (t.form > 0) D.push(`Ainda está crescendo: faltam uns ${t.form} dias para a primeira safra.`);
-          if (t.rep > 0) D.push('A mesma cultura foi plantada de novo aqui: colhe menos e tem mais praga. Troque no próximo plantio.');
+          if (t.rep > 0) D.push(`A mesma cultura foi plantada de novo aqui: colhe ${pc(monoLoss(t.k, t.rep))}% menos e tem mais praga. Troque no próximo plantio.`); if (pestLoss(t) >= .01) D.push(`A praga tirou ${pc(pestLoss(t))}% da colheita. Trate mais cedo.`);
           if (pf && dmul(t.k, (t.cyc || 0) + 1) < 1) D.push('As plantas estão velhas e produzem menos. Vale trocar de cultura.');
           if (nsm(t, i) > 0) D.push('Tem a mesma cultura do lado: a praga passa de uma para a outra.');
         }
@@ -25174,7 +25209,7 @@ body.ifA #win .wb>button.on,body.ifC #win .wb>button.on{background:#bfe58a;color
       ['estrela', 'Como começar', ol(['Toque numa gleba verde da sua fazenda e escolha <b>Arar</b>.', 'Toque nela de novo e escolha <b>Plantar</b>. A lista mostra quanto cada cultura deve render.', 'Espere crescer. Se aparecer um aviso, toque nele.', 'Quando ficar pronta, toque em <b>Colher</b>.', 'Abra o <b>Mercado</b>, escolha o produto e quanto quer vender.']) + '<p>Guarde uns R$ 40 mil para as contas das primeiras safras.</p>'],
       ['ajustes', 'O que é cada botão', foto(1, 'Tela do jogo') + BOT[B].map(([k, t]) => li(k, t)).join('')],
       ['capina', 'Cuidar da lavoura', foto(2, 'Painel de uma lavoura') + '<p>Toque na lavoura. Aparece só o que dá para fazer nela.</p>' + ul([bal() ? 'O balão em cima da gleba mostra o que ela precisa. No balão de colheita, um toque já colhe.' : 'A placa em cima da gleba mostra o que ela precisa.', 'Depois de arar, plantar, regar ou colher, toque em <b>Repetir</b> para fazer o mesmo nas outras.'])],
-      ['praga', 'Pragas e mato', ul(['Praga sem tratar mata a lavoura. O painel mostra quantos dias faltam.', '<b>Tratar</b> mostra o melhor veneno e o melhor natural, com o preço.', '<b>Proteger</b> solta os naturais antes de a praga chegar.', 'Não repita a mesma cultura na mesma gleba: chama praga e colhe menos.'])],
+      ['praga', 'Pragas e mato', ul(['Praga sem tratar mata a lavoura. O painel mostra quantos dias faltam.', '<b>Tratar</b> mostra o melhor veneno e o melhor natural, com o preço.', '<b>Proteger</b> solta os naturais antes de a praga chegar.', 'Trate logo: praga que fica na lavoura diminui a colheita.', 'Não repita a mesma cultura na mesma gleba nem encha a fazenda com uma só: chama praga e colhe menos.'])],
       ['agua', 'Água e adubo', ul(['Sem chuva, a planta passa sede e a colheita diminui. Toque em <b>Regar</b>.', 'Para regar sozinho: construa um <b>poço</b> e instale a <b>irrigação</b> nele.', 'Com pouco adubo colhe menos. Soja, feijão e alfafa melhoram o solo.'])],
       ['mercado', 'Vender bem', foto(3, 'Tela do Mercado') + ul(['Veja se o preço está subindo ou caindo antes de vender.', 'O gráfico mostra os meses em que o preço costuma subir e cair.', 'Compare o preço atual com o preço mínimo para não ter prejuízo.', 'Verdura e fruta estragam: venda logo ou construa a câmara fria.', 'A <b>cooperativa</b> dá desconto e paga um pouco mais.'])],
       ['pecuaria', 'Criar animais', ol(['Em <b>Construir</b>, escolha um curral, uma granja ou um tanque.', 'Toque nele e compre os animais.', 'Tenha milho e soja guardados: a ração fica mais barata.', 'Vacine e chame o veterinário de vez em quando.', 'Venda quando aparecer <b>pronto para vender</b>.'])],
