@@ -13117,7 +13117,7 @@ const EV=[
 
 {ok:()=>S.m>20000,mk:()=>({t:'🎪 Feira agropecuária',x:'A feira da cidade começa em breve. Montar seu stand custa R$ 15 mil e melhora a reputação: +1% de preço em todas as vendas (máx. 5%). A feira dura 10 dias e aparece perto da cidade.',o:[['Montar stand',()=>{if(pay(15000,{cat:'compra',desc:'Stand na feira agropecuária'})){S.rp=Math.min(5,(S.rp||0)+1);S.fair={s:S.d,e:S.d+10}}}],['Só visitar',()=>{S.fair={s:S.d,e:S.d+10}}]]})},
 {ok:()=>IM.some(m=>!S.o[m[0]]),mk:()=>{const L=IM.filter(m=>!S.o[m[0]]),m=L[R()*L.length|0],c=m[3]*.65;return{t:'🔨 Leilão de máquina',x:`${m[1]} ${m[2]} em leilão por ${fmt(c)} (35% abaixo da tabela).`,o:[['Arrematar',()=>{if(pay(c,{cat:'maquinas',desc:'Arremate em leilão: '+m[2]})){S.o[m[0]]=1;(S.oDay=S.oDay||{})[m[0]]=Number(S.d)||0;(S.oPaid=S.oPaid||{})[m[0]]=lastPaidAmount}}],['Passar',()=>{}]]}}},
-{ok:()=>S.io.slice(0,NC).reduce((a,b)=>a+b,0)>=200,mk:()=>({t:'🌿 Rede de restaurantes orgânicos',x:'Uma rede quer todo o seu estoque orgânico por 15% acima do preço orgânico de mercado.',o:[['Vender tudo',()=>{let v=0;for(let k=0;k<NC;k++){const q=Number(S.io[k])||0;if(q<=0)continue;const cv=saleQuote(k,true,q,()=>marketChannelPrice(k,'industry')*S.PO[k]*1.15,'industry');v+=cv;stockTake(k,true,q);applyMarketSaturation(k,q,'industry')}receive(v,{cat:'venda',desc:'Rede de restaurantes orgânicos'});S.rev+=v;grow()}],['Recusar',()=>{}]]})},
+{ok:()=>S.io.slice(0,NC).reduce((a,b)=>a+b,0)>=200,mk:()=>({t:'🌿 Rede de restaurantes orgânicos',x:'Uma rede quer todo o seu estoque orgânico por 15% acima do preço orgânico de mercado.',o:[['Vender tudo',()=>{let v=0,kg=0;for(let k=0;k<NC;k++){const q=Number(S.io[k])||0;if(q<=0)continue;kg+=qtyKg(k,q);const cv=saleQuote(k,true,q,()=>marketChannelPrice(k,'industry')*S.PO[k]*1.15,'industry');v+=cv;stockTake(k,true,q);applyMarketSaturation(k,q,'industry')}receive(v,{cat:'venda',desc:'Rede de restaurantes orgânicos',kg});S.rev+=v;grow()}],['Recusar',()=>{}]]})},
 {ok:()=>S.m>30000,mk:()=>({t:'🚜 Feira de máquinas e implementos',x:'Fabricantes oferecem condições especiais: 25% de desconto na compra de implementos por 30 dias.',o:[['Aproveitar',()=>{S.fm=S.d+30}],['Ignorar',()=>{}]]})},
 {ok:()=>S.m>5000,rep:1,mk:()=>{const v=DCV[nextQ('dq',4)];return{t:v[0],x:v[1]+' Inscrição: R$ 3 mil.',o:[['Participar',()=>{if(pay(3000,{cat:'compra',desc:'Inscrição em dia de campo'}))v[2]()}],['Não ir',()=>{}]]}}},
 {ok:()=>cl()>=1&&[0,1,2,8,9,11,13].some(k=>S.inv[k]>=200),mk:()=>{const k=[9,11,13,2,0,1,8].find(k=>S.inv[k]>=200),q=Math.min(S.inv[k],400),p=marketChannelPrice(k,'public')*1.12;return{t:'🍎 Chamada pública da merenda escolar (PNAE)',x:`A prefeitura compra da agricultura familiar via cooperativa: ${q} ${unitName(k)} de ${CR[k][1]} a ${fmt(p)}/${unitName(k)} (+12%).`,o:[['Entregar',()=>{const v=stockQuoteValue(k,false,q,()=>p);stockTake(k,false,q);receive(v,{cat:'venda',desc:'PNAE — merenda escolar',crop:k,quantity:q,channel:'public'});S.rev+=v;S.cp.vol+=v;grow()}],['Recusar',()=>{}]]}}},
@@ -13305,7 +13305,7 @@ function logTx(dir,amount,meta){
 function receive(amount,meta){payablesAccrue();try{custoReceive(amount,meta)}catch(e){}
  amount=Math.max(0,Number(amount)||0);if(amount<=0)return;
  const m=meta||{};if(m.cat==='venda'&&m.crop!=null&&Number.isInteger(Number(m.crop))&&Number.isFinite(Number(m.quantity))&&Number(m.quantity)>0){applyMarketSaturation(Number(m.crop),Number(m.quantity),m.channel||'regional');}
- S.m=creditRound((Number(S.m)||0)+amount);logTx('in',amount,m.cat?m:{cat:'receita',desc:'Receita'});
+ S.m=creditRound((Number(S.m)||0)+amount);logTx('in',amount,m.cat?m:{cat:'receita',desc:'Receita'});if(m.cat==='venda')try{frotaVenda(m)}catch(e){console.warn('frota',e)}
  // Qualquer entrada de caixa quita contas em atraso, exceto o custeio, que é vinculado ao plantio.
  if(m.cat!=='credito-entrada'){S.payables=Array.isArray(S.payables)?S.payables:[];for(const p of S.payables){if(!p||p.status!=='open'||S.m<=0)continue;const paid=creditRound(Math.min(S.m,Number(p.amount)||0));if(paid<=0)continue;S.m=creditRound(S.m-paid);p.amount=creditRound((Number(p.amount)||0)-paid);p.status=p.amount<=.005?'paid':'open';p.paidDate=Number(S.d)||0;p.lastPayment=paid;logTx('out',paid,{cat:'baixa_conta_pagar',desc:'Pagamento automático: '+p.desc, silent:true});}}
 }
@@ -13485,7 +13485,7 @@ function agroSell(id,frac,org){
  const unit=agroBasePrice(id)*(org?agroOrgPrem(id):1)*agroSat(id,q/2),val=q*unit;
  arr[id]=Math.max(0,(Number(arr[id])||0)-q);S.agFlow[id]={q:agroFlow(id)+q,d:Number(S.d)};
  applyMarketSaturation(a.k,q/a.y/Math.max(1e-9,unitKg(a.k)),'industry');   /* a fruta vendida processada também ocupa parte do mercado da fresca */
- receive(val,{cat:'venda',desc:'Venda: '+fmtIntBR(q)+' '+a.u+' de '+a.n.toLowerCase()+tag});S.rev=(Number(S.rev)||0)+val;
+ receive(val,{cat:'venda',desc:'Venda: '+fmtIntBR(q)+' '+a.u+' de '+a.n.toLowerCase()+tag,kg:q});S.rev=(Number(S.rev)||0)+val;
  toast('💰 '+fmtIntBR(q)+' '+a.u+' de '+a.n.toLowerCase()+tag+' por '+fmt2(val)+' ('+fmt2(unit)+'/'+a.u+')');ui();save();agroWin();
 }
 function agroMarketButton(){if(!S)return '';agroEnsure();const any=S.proc.some(q=>q>0)||S.procQ.length||T.some(t=>t&&Number(t.s)>=15&&Number(t.s)<=17);return any?'<p><button onclick="agroWin()">🏭 Agroindústria: processados e vendas</button></p>':''}
@@ -15056,6 +15056,7 @@ function vehRetro(kind,cx,cy,V,col,now,imp){
     cube(-9,8,-2.4,2.4,1.1,1.35,'rubber');
     cube(-8.7,2.8,-2.55,2.55,2.45,2.65,'machineRed');
     cube(-8.4,2.6,-2.32,2.32,2.75,.28,'roofMetal');
+    if(imp!=='vazio')cube(-7.6,1.8,-1.9,1.9,5.1,1.3,'cropGold',1);   // carga
     // Tábuas/painéis laterais da carroceria.
     for(let q=0;q<5;q++)line3(-7.9+q*2.0,-2.56,2.5,-7.9+q*2.0,2.56,2.5,PALETTE.machineRed.highlight,.55);
     cube(3.0,8.5,-2.5,2.5,2.4,2.4,'plaster');
@@ -17143,6 +17144,24 @@ function setCrtOverlay(level){
   CRT_OVL_EL.style.background=`radial-gradient(ellipse at center,#fff 0%,#fff 46%,rgb(${vg},${vg},${vg}) 100%),repeating-linear-gradient(180deg,#fff 0 1px,rgb(${sc},${sc},${sc}) 1px 2px),repeating-linear-gradient(90deg,rgb(255,${mk},${mk}) 0 1px,rgb(${mk},255,${mk}) 1px 2px,rgb(${mk},${mk},255) 2px 3px)`;
   CRT_OVL_EL.style.backgroundBlendMode='multiply';CRT_OVL_EL.style.display='block';
 }
+/* ---------- FROTA: os caminhões só vêm da cidade buscar o que foi vendido, até 15 t cada ----------
+   Toda venda passa por receive(cat:'venda') e soma o peso em FROTA.kg; cada caminhão que parte leva até FROTA_CARGA.
+   Venda diária automática (silent: leite, ovos) junta em FROTA.miudo e pede coleta ao completar uma carga ou 7 dias.
+   É só visual: não vai no save e recomeça vazio quando outra fazenda é carregada. */
+const FROTA_CARGA=15000,FROTA_VIAGEM=14500;let FROTA={s:null};
+function frota(){if(FROTA.s!==S)FROTA={s:S,kg:0,miudo:0,desde:0,ult:-1e15,n:0,rua:[]};return FROTA}
+function frotaVenda(m){
+ const k=Number(m.crop),q=Number(m.quantity)||0,F=frota();
+ let kg=Number(m.kg)||(m.crop!=null&&q>0?qtyKg(k,q)*(k===29?2:1):0);   /* 29 = boi, em arrobas de carcaça: vivo pesa o dobro */
+ if(m.silent){if(kg>0){if(!F.miudo)F.desde=Number(S.d)||0;F.miudo+=kg}if(F.miudo>=FROTA_CARGA||F.miudo>0&&(Number(S.d)||0)-F.desde>=7){F.kg+=F.miudo;F.miudo=0}}
+ else F.kg+=Math.max(1,kg);
+}
+/* solta o próximo caminhão, se houver carga esperando, e devolve os que estão na estrada */
+function frotaAnda(now){
+ const F=frota();F.rua=F.rua.filter(c=>now-c.t0<FROTA_VIAGEM);
+ if(F.kg>0&&now-F.ult>=(F.kg>300000?800:1300)){const kg=Math.min(FROTA_CARGA,F.kg);F.kg-=kg;if(F.kg<.5)F.kg=0;F.ult=now;F.rua.push({t0:now,kg,cor:F.n++%3})}
+ return F.rua;
+}
 let VH={};
 function traffic(now){VH={};
 /* vias: cada veículo na sua mão (à direita do sentido), desenhado na gleba onde está e redesenhado, recortado,
@@ -17153,7 +17172,7 @@ push=(k,f)=>(VH[k]=VH[k]||[]).push(f),
 add=(x,y,ax,sg,meio,f)=>{if(ax=='x')y+=MAO*sg;else x-=MAO*sg;const cx=ox+(x-y)*tw/2,cy=oy+(x+y)*th/2-es,g=()=>f(cx,cy),k0=key(x,y);push(k0,g);
  for(const d of[-meio,meio]){const k=ax=='x'?key(x+d,y):key(x,y+d);if(k<=k0)continue;const tx=k%N,ty=k/N|0,tcx=ox+(tx-ty)*tw/2,tcy=oy+(tx+ty)*th/2-T[k].e*es;
   push(k,()=>{X.save();dia(tcx,tcy);X.clip();g();X.restore()})}};
-for(let k=0;k<=S.tl;k++){const ph=(now/14500+k/(S.tl+1))*2%2;let u=Math.abs(ph-1)*14,hx='x',hs2=1,x=PATH[0][0],y=PATH[0][1];for(let q=1;q<PATH.length;q++){const[a,b]=PATH[q-1],[c2,d]=PATH[q],L2=Math.abs(c2-a)+Math.abs(d-b);if(u<=L2||q==PATH.length-1){const f=Math.min(1,u/L2);x=a+(c2-a)*f;y=b+(d-b)*f;hx=c2!=a?'x':'y';hs2=(c2!=a?Math.sign(c2-a):Math.sign(d-b))*(ph>=1?1:-1);break}u-=L2}add(x,y,hx,hs2,.5,(cx,cy)=>veh('truck',cx,cy,{ax:hx,sg:hs2},k%3,now))}
+for(const c of frotaAnda(now)){const ph=(now-c.t0)/FROTA_VIAGEM*2;let u=Math.abs(ph-1)*14;const al=Math.min(1,(14-u)/.6);let hx='x',hs2=1,x=PATH[0][0],y=PATH[0][1];for(let q=1;q<PATH.length;q++){const[a,b]=PATH[q-1],[c2,d]=PATH[q],L2=Math.abs(c2-a)+Math.abs(d-b);if(u<=L2||q==PATH.length-1){const f=Math.min(1,u/L2);x=a+(c2-a)*f;y=b+(d-b)*f;hx=c2!=a?'x':'y';hs2=(c2!=a?Math.sign(c2-a):Math.sign(d-b))*(ph>=1?1:-1);break}u-=L2}add(x,y,hx,hs2,.5,(cx,cy)=>{X.save();X.globalAlpha*=al;veh('truck',cx,cy,{ax:hx,sg:hs2},c.cor,now,ph<1?'vazio':null);X.restore()})}
 {const CP=[[[20,0],[20,8]],[[17,4],[23,4]],[[16,8],[23,8]]],nc=2+S.tl*2;for(let k=0;k<nc;k++){const j=k%3,m=k/3|0,cnt=Math.ceil((nc-j)/3),[[a,b],[c2,d]]=CP[j],ph=((now/(10800+j*840)+m/cnt+j*.37)*2%2),f=Math.abs(ph-1),x=a+(c2-a)*f,y=b+(d-b)*f,ax=c2!=a?'x':'y',sg=Math.sign(c2-a||d-b)*(ph>=1?1:-1);add(x,y,ax,sg,.4,(cx,cy)=>veh('car',cx,cy,{ax,sg},k%6,now))}}}
 let FROZEN_NOW=0,_lastVeilState=null;
 /* Relógio das animações: acompanha a velocidade do jogo (1×=1, 2×=2, 3×=2,8, 4×=3,5, 8×=5) para o tempo acelerado ser perceptível nos sprites, no trânsito e no clima.
@@ -22181,7 +22200,7 @@ const VHD = (() => {
 
   /* ---------- CAMINHÃO ---------- */
   const CORES_CAM = ['#c0392b', '#2e6fb0', '#e0a828'];
-  function caminhao(C, q, cor) {
+  function caminhao(C, q, cor, imp) {
     const P = rampa(CORES_CAM[cor % 3]), aro = rampa('#c8ced4'), giro = 6.2832 / 5 * q / NF * 1.6, E = { garras: 15, aro };
     for (const l of [-1, 1]) { roda(C, 15.6, l * 9, 5.3, 3.4, giro, E); for (const f of [-8.4, -19.4]) { roda(C, f, l * 9.4, 5.3, 2.6, giro, E); roda(C, f, l * 6.6, 5.3, 2.4, giro, E); } }
     for (const f of [15.6, -8.4, -19.4]) C.cil([f, -8, 5.3], [f, 8, 5.3], .9, FERRO);
@@ -22190,12 +22209,14 @@ const VHD = (() => {
     C.cil([-.6, 7.4, 6.8], [6.4, 7.4, 6.8], 2.5, (f) => Math.abs(f - .8) < .3 || Math.abs(f - 5) < .3 ? FERRO : CROMO, 14, CROMO);
     C.caixa(-.6, 5.4, -9.4, -6, 4.8, 8.8, PRETO, FERRO);
     fumaca(C, [-26.4, -5, 4.6], q, .8); C.cil([-24, -5, 5], [-27, -5, 4.8], .6, PRETO);
-    /* carroceria de madeira com carga */
+    /* carroceria de madeira; com imp 'vazio' vai sem carga (caminhão indo buscar a venda) */
     C.caixa(-27, 2.6, -10, 10, 9.4, 11, FERRO, MADEIRA);
+    if (imp !== 'vazio') {
     const sacos = [[-23, -5, 14], [-23, .6, 14], [-23.2, 6, 14], [-17.2, -5.6, 14.2], [-17.4, .2, 14.4], [-23, -2.4, 17.6], [-22.6, 3.4, 17.4], [-18, -2.8, 17.8], [-17, 5.6, 14]];
     for (const [i, c] of sacos.entries()) { C.el(c, [3.2, 3, 2.3], (f, s, z) => Math.abs(s - c[1]) < .3 && z > c[2] + .6 ? escura(SACO) : i % 4 === 3 ? rampa('#c4a874') : SACO); C.el([c[0] + 3, c[1], c[2] + .5], [.7, .8, .8], escura(SACO)); }
     for (const [f, s, z, m] of [[-9, -5.4, 11, 6.4], [-9, 2, 11, 6.4], [-2.4, -6, 11, 5.6], [-8.4, -3, 17.4, 5]]) C.caixa(f, f + m, s, s + m, z, z + m * .8, (a, b, c) => Math.abs(((a - f) % (m / 2))) < .35 || Math.abs(c - z - m * .4) < .3 ? escura(MADEIRA) : rampa('#b8884a'));
     for (const [a, b] of [[-5.5, 4.4], [-3.4, 7], [-.6, 4.6]]) { C.cil([a, b, 11], [a, b, 15.8], 1.9, (f, s, z) => Math.abs(z - 12.4) < .3 || Math.abs(z - 14.6) < .3 ? ACO : rampa('#c8ced4'), 12); C.cil([a, b, 15.8], [a, b, 16.8], 1, CROMO); }   /* latões de leite */
+    }
     const tabua = (f, s, z) => { const u = (z - 11) % 2.6; if (u > 1.85) return null; return u < .35 || Math.abs(((f * 1.3 + s * .7 + 60) % 7.4)) < .12 ? escura(MADEIRA) : MADEIRA; };
     for (const l of [-1, 1]) { C.face([[-27, l * 10, 11], [2.6, l * 10, 11], [2.6, l * 10, 18.8], [-27, l * 10, 18.8]], tabua, undefined, [0, l, 0]); for (const f of [-26.6, -17, -7.4, 2.2]) C.caixa(f - .5, f + .5, l * 9.8, l * 10.6, 9.4, 19.4, P); C.cano([[-27, l * 10.2, 19.2], [2.6, l * 10.2, 19.2]], .38, P); }
     C.face([[-27.05, -10, 11], [-27.05, 10, 11], [-27.05, 10, 18.8], [-27.05, -10, 18.8]], tabua, undefined, [-1, 0, 0]);
@@ -22877,7 +22898,7 @@ const IRRIG = (() => {
   function pedido(kind, V, col, imp) {
     const tipo = { tractor: 'trator', combine: 'colheitadeira', truck: 'caminhao', car: 'carro' }[kind]; if (!tipo) return null;
     const n = (col | 0), cor = ((n % CORES[tipo]) + CORES[tipo]) % CORES[tipo], dir = direcao(V);
-    const extra = tipo === 'carro' ? MODELOS[cor] : tipo === 'trator' && IMPS.includes(imp) ? imp : null;
+    const extra = tipo === 'carro' ? MODELOS[cor] : tipo === 'trator' && IMPS.includes(imp) ? imp : tipo === 'caminhao' && imp === 'vazio' ? imp : null;
     return { tipo, cor, dir, extra, base: 'v' + tipo + '|' + dir + '|' + cor + '|' + extra, args: q => [tipo, q, dir, cor, extra] };
   }
   /* quadro do veículo; se a cor pedida ainda não ficou pronta, usa a mesma máquina (direção e implemento) de outra cor
@@ -22910,6 +22931,8 @@ const IRRIG = (() => {
     for (const imp of [null, ...IMPS]) pede('vtrator|' + dir + '|0|' + imp + '|0', 'v', ['trator', 0, dir, 0, imp], true);
   }
   for (const dir of [0, 3, 1, 2]) for (let c = 1; c < CORES.colheitadeira; c++) pede('vcolheitadeira|' + dir + '|' + c + '|null|0', 'v', ['colheitadeira', 0, dir, c, null], false);
+  /* caminhões só aparecem quando há venda: vazio e carregado já ficam prontos para a primeira */
+  for (const dir of [0, 3, 1, 2]) for (const c of ['vazio', null]) pede('vcaminhao|' + dir + '|0|' + c + '|0', 'v', ['caminhao', 0, dir, 0, c], false);
   window.PRD_ESTADO = () => ({ prontos: PRONTO.size, fila: FILA.length + URGENTE.length, worker: !!obreiro, mb: Math.round([...PRONTO.values()].reduce((s, r) => s + (r ? r.c.width * r.c.height * 4 : 0), 0) / 1048576) });
 })();
 
