@@ -14360,7 +14360,7 @@ if(a.kind=='pick'){const[bx,by]=sc(.4,.38);rb(bx,by,-2*z,2*z,-2*z,2*z,0,2.2*z,'#
 /* ---------- COLHEITA LINHA A LINHA ----------
    No clique a gleba já muda de estado; aqui a lavoura antiga continua na tela e cada planta some quando a plataforma de corte
    chega nela. São 3 passadas (vai, volta, vai). Na colheita manual, quem abre a frente são os trabalhadores. */
-const COLH_LN=[-.28,0,.28],COLH_ESC=.84,COLH_R=.21,COLH_F=.315,COLH_PES=new Map();
+const COLH_LN=[-.28,0,.28],COLH_ESC=.882,COLH_R=.2,COLH_F=.331,COLH_PES=new Map();
 const colhLinha=v=>v<-1/6?0:v<1/6?1:2;
 /* p 0..1 -> máquina {u,v,ax,sg,al}, linha da vez L, sentido s e quanto dela já foi colhido: frente f (-0,5..0,5 no sentido da passada) */
 function colhPasso(p){const E=.2,R=COLH_R*2,D=.28,ini=COLH_F-COLH_R;let d=Math.max(0,Math.min(1,p))*(2*E+3*R+2*D);
